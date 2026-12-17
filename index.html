@@ -228,7 +228,12 @@ window.FIREBASE_CONFIG = {
 <script>
 /* Connects the planner to Firebase (live) or, without settings, to this browser only. */
 (()=>{
-const plan=(new URLSearchParams(location.search).get('plan')||'main').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,60)||'main';
+const newId=()=>{const a=new Uint8Array(9);crypto.getRandomValues(a);return Array.from(a,b=>'abcdefghijkmnpqrstuvwxyz23456789'[b%32]).join('')};
+const url=new URL(location.href);
+let plan=(url.searchParams.get('plan')||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,60);
+let mine=null;try{mine=localStorage.getItem('dh_myplan')}catch(e){}
+if(!plan){plan=mine||newId();try{localStorage.setItem('dh_myplan',plan)}catch(e){}url.searchParams.set('plan',plan);history.replaceState(null,'',url)}
+window.__dhIsMine=plan===mine||!mine;
 const clean=v=>JSON.parse(JSON.stringify(v));
 const cfg=window.FIREBASE_CONFIG||{};
 const live=!!(cfg.apiKey&&cfg.databaseURL&&window.firebase);
@@ -269,6 +274,14 @@ if(live){
 }
 window.claude={use:n=>Promise.resolve(n==='db'?db:n==='room'?room:null)};
 window.__dhLive=live;window.__dhPlan=plan;
+const copyTo=(id,d)=>{const keep={};for(const k of['items','floors','settings','wish'])if(d&&d[k])keep[k]=d[k];
+  if(live)return firebase.database().ref('plans/'+id).set(clean(keep));
+  try{localStorage.setItem('dreamhouse_'+id,JSON.stringify(keep))}catch(e){return Promise.reject(e)}return Promise.resolve()};
+const go=id=>{try{localStorage.setItem('dh_myplan',id)}catch(e){}const u=new URL(location.href);u.searchParams.set('plan',id);location.href=u.toString()};
+window.__dhFork=()=>{if(!confirm('Make your own private copy of this design? You\'ll get a new link, and the original stays exactly as it is.'))return;const id=newId();exportData().then(d=>copyTo(id,d)).then(()=>go(id),()=>alert('Couldn’t make a copy. Check your connection and try again.'))};
+window.__dhBlank=()=>{if(!confirm('Start a brand-new blank plan? This one stays saved at its own link.'))return;go(newId())};
+window.__dhShare=btn=>{const t=location.href;const done=()=>{const o=btn.textContent;btn.textContent='Link copied!';setTimeout(()=>btn.textContent=o,1800)};
+  if(navigator.clipboard)navigator.clipboard.writeText(t).then(done,()=>prompt('Copy this link:',t));else prompt('Copy this link:',t)};
 window.__dhExport=()=>exportData().then(data=>{const blob=new Blob([JSON.stringify({app:'dream-house-planner',version:1,plan,saved:new Date().toISOString(),data},null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='dream-house-'+plan+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)});
 window.__dhImport=file=>{const r=new FileReader();r.onload=()=>{let d;try{const j=JSON.parse(r.result);d=j.data||j;if(typeof d!=='object'||!d)throw 0}catch(e){alert('That file isn’t a Dream house planner design.');return}
   if(!confirm('Replace the design'+(live?' everyone sees in this plan':' in this browser')+' with the one in “'+file.name+'”? Export first if you want to keep the current one.'))return;importData(d).then(()=>setTimeout(()=>location.reload(),300),()=>alert('Couldn’t import that design.'))};r.readAsText(file)};
@@ -897,6 +910,6 @@ const loadT=setTimeout(()=>{if(!db){$('#stat').textContent='Solo mode · not sav
 })();
 }
 </script>
-<div id="dhFile" style="position:fixed;left:72px;bottom:12px;z-index:50;display:flex;gap:6px"><button type="button" onclick="__dhExport()" title="Download this design as a file">Export design</button><label style="display:inline-flex;align-items:center;cursor:pointer;padding:6px 12px;border:1px solid var(--bd,#ccd);border-radius:10px;background:var(--bg,#fff);font:inherit;font-size:14px" title="Load a design file">Import design<input type="file" accept=".json,application/json" hidden onchange="this.files[0]&&__dhImport(this.files[0]);this.value=''"></label></div>
+<div id="dhFile" style="position:fixed;left:72px;bottom:12px;z-index:50;display:flex;gap:6px;flex-wrap:wrap"><button type="button" onclick="__dhFork()" title="Copy this design into a new private plan that only you have the link to" style="background:var(--acc,#ff5a3c);color:#fff;border-color:transparent;font-weight:600">Make my own copy</button><button type="button" onclick="__dhShare(this)" title="Copy this plan's link so someone can design with you live">Share link</button><button type="button" onclick="__dhBlank()" title="Start a new empty plan">New plan</button><button type="button" onclick="__dhExport()" title="Download this design as a file">Export design</button><label style="display:inline-flex;align-items:center;cursor:pointer;padding:6px 12px;border:1px solid var(--bd,#ccd);border-radius:10px;background:var(--bg,#fff);font:inherit;font-size:14px" title="Load a design file">Import design<input type="file" accept=".json,application/json" hidden onchange="this.files[0]&&__dhImport(this.files[0]);this.value=''"></label></div>
 </body>
 </html>
