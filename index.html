@@ -40,10 +40,12 @@ h1{font-size:clamp(38px,6vw,64px);line-height:1.05;margin:0 auto 18px;max-width:
 .lead{font-size:clamp(18px,2.2vw,22px);color:var(--mute);max-width:640px;margin:0 auto 32px}
 .ctas{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
 .note{margin-top:14px;font-size:15px;color:var(--mute)}
-.shot{margin:52px auto 0;max-width:1080px;border-radius:14px;overflow:hidden;border:1px solid var(--line);box-shadow:0 30px 80px #0b142430;background:var(--card)}
+.shot{display:block;text-decoration:none;transition:transform .15s;margin:52px auto 0;max-width:1080px;border-radius:14px;overflow:hidden;border:1px solid var(--line);box-shadow:0 30px 80px #0b142430;background:var(--card)}
 .shot .bar{height:34px;display:flex;align-items:center;gap:7px;padding:0 14px;border-bottom:1px solid var(--line)}
 .shot .bar i{width:11px;height:11px;border-radius:50%;background:var(--line)}
 .shot img{display:block;width:100%;height:auto}
+.shot:hover{transform:translateY(-2px)}
+.shot .peek{margin-left:auto;font-size:14px;font-weight:700;color:var(--acc)}
 section{padding:72px 0}
 h2{font-size:clamp(28px,4vw,40px);margin:0 0 12px;text-align:center}
 .sub{color:var(--mute);text-align:center;margin:0 auto 40px;max-width:600px}
@@ -77,10 +79,10 @@ footer{padding:32px 0 48px;color:var(--mute);font-size:15px;text-align:center}
   <p class="lead">Draw the rooms, furnish them, walk through it in 3D, and see each other's changes live, even when you're miles apart.</p>
   <div class="ctas" id="ctas">
     <a class="btn pri" data-start href="app.html">Start designing</a>
-    <a class="btn sec" href="#how">See how it works</a>
+    <a class="btn sec" href="app.html?example=1">See an example house</a>
   </div>
   <p class="note" id="ctaNote">Your plan saves automatically. Share it only when you're ready.</p>
-  <div class="shot"><div class="bar"><i></i><i></i><i></i></div><img src="preview.jpg" width="1440" height="860" alt="The planner showing a furnished cottage floor plan with a living room, kitchen and dining, two bedrooms and a bath"></div>
+  <a class="shot" href="app.html?example=1" aria-label="Open the example house"><div class="bar"><i></i><i></i><i></i><span class="peek">Open the example house →</span></div><img src="preview.jpg" width="1440" height="860" alt="The planner showing a furnished cottage floor plan with a living room, kitchen and dining, two bedrooms and a bath"></a>
 </div>
 
 <section id="how"><div class="wrap">
@@ -107,6 +109,13 @@ footer{padding:32px 0 48px;color:var(--mute);font-size:15px;text-align:center}
 </div></section>
 
 <section style="padding-top:0"><div class="wrap">
+  <div class="feat" style="display:flex;gap:24px;align-items:center;flex-wrap:wrap;padding:28px">
+    <div style="flex:1;min-width:260px"><h3 style="font-size:24px">Peek at a finished house</h3><p>Explore a full example: a five-bedroom home with a bonus level, jetted tub, game room, pool, garden and even a backyard frisbee field. Like it? Click <b>Use this design</b> to start your own plan from it. The example itself never changes.</p></div>
+    <a class="btn pri" href="app.html?example=1">See the example house</a>
+  </div>
+</div></section>
+
+<section style="padding-top:0"><div class="wrap">
   <div class="cta">
     <h2>Ready to start your dream house?</h2>
     <p>It's free and takes seconds. No account needed.</p>
@@ -126,7 +135,7 @@ footer{padding:32px 0 48px;color:var(--mute);font-size:15px;text-align:center}
     // Returning visitor: continue first, new plan second.
     document.querySelectorAll('[data-start]').forEach(function(a){a.textContent='Continue my plan';a.href='app.html?plan='+encodeURIComponent(mine)});
     var n=document.createElement('a');n.className='btn sec';n.href='#';n.textContent='Start a new plan';n.addEventListener('click',startNew);
-    var c=document.getElementById('ctas');c.replaceChild(n,c.children[1]);
+    var c=document.getElementById('ctas');c.insertBefore(n,c.children[1]);
     document.getElementById('ctaNote').textContent='Welcome back! Your plan is right where you left it.';
   }else{
     document.querySelectorAll('[data-start]').forEach(function(a){a.addEventListener('click',startNew)});

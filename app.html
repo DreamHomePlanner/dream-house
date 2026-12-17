@@ -230,16 +230,26 @@ window.FIREBASE_CONFIG = {
 (()=>{
 const newId=()=>{const a=new Uint8Array(9);crypto.getRandomValues(a);return Array.from(a,b=>'abcdefghijkmnpqrstuvwxyz23456789'[b%32]).join('')};
 const url=new URL(location.href);
-let plan=(url.searchParams.get('plan')||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,60);
+const example=url.searchParams.has('example');
+let plan=example?'example':(url.searchParams.get('plan')||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,60);
 let mine=null;try{mine=localStorage.getItem('dh_myplan')}catch(e){}
-if(!plan){plan=mine||newId();mine=plan;try{localStorage.setItem('dh_myplan',plan)}catch(e){}url.searchParams.set('plan',plan);history.replaceState(null,'',url)}
+if(!plan&&!example){plan=mine||newId();mine=plan;try{localStorage.setItem('dh_myplan',plan)}catch(e){}url.searchParams.set('plan',plan);history.replaceState(null,'',url)}
 window.__dhIsMine=plan===mine;
 const clean=v=>JSON.parse(JSON.stringify(v));
 const cfg=window.FIREBASE_CONFIG||{};
 const live=!!(cfg.apiKey&&cfg.databaseURL&&window.firebase);
 let db,room=null,exportData,importData;
-if(live){
-  firebase.initializeApp(cfg);
+if(live)firebase.initializeApp(cfg);
+if(example){
+  /* View-only example: loaded from a fixed file, edits stay on this screen and are never saved. */
+  let data={},orig=null;const subs=[];const notify=()=>subs.forEach(f=>f());const col=n=>data[n]||(data[n]={});
+  const ready=fetch('example.json',{cache:'no-cache'}).then(r=>r.json()).then(j=>{orig=j;data=clean(j)}).catch(()=>{data={}});
+  const sub=f=>{subs.push(f);ready.then(f);return()=>{const i=subs.indexOf(f);if(i>=0)subs.splice(i,1)}};
+  db={collection(n){return{onSnapshot(cb){return sub(()=>{const c=col(n);cb({docs:Object.keys(c).map(id=>({id,data:()=>clean(c[id])})),metadata:{}})})}}},
+      doc(path){const[c,id]=path.split('/');return{set(v){col(c)[id]=clean(v);setTimeout(notify,0);return Promise.resolve()},delete(){delete col(c)[id];setTimeout(notify,0);return Promise.resolve()},onSnapshot(cb){return sub(()=>{const v=col(c)[id];cb({exists:v!==undefined,id,data:()=>v===undefined?undefined:clean(v),metadata:{}})})}}}};
+  exportData=()=>ready.then(()=>clean(orig||{}));
+  importData=()=>Promise.reject();
+}else if(live){
   const R=firebase.database().ref('plans/'+plan);
   const snapDocs=snap=>{const v=snap.val()||{};return{docs:Object.keys(v).map(id=>({id,data:()=>v[id]})),metadata:{fromCache:false}}};
   db={
@@ -273,12 +283,12 @@ if(live){
   importData=d=>{data=clean(d);save();notify();return Promise.resolve()};
 }
 window.claude={use:n=>Promise.resolve(n==='db'?db:n==='room'?room:null)};
-window.__dhLive=live;window.__dhPlan=plan;
+window.__dhLive=live;window.__dhPlan=plan;window.__dhExample=example;
 const copyTo=(id,d)=>{const keep={};for(const k of['items','floors','settings','wish'])if(d&&d[k])keep[k]=d[k];
   if(live)return firebase.database().ref('plans/'+id).set(clean(keep));
   try{localStorage.setItem('dreamhouse_'+id,JSON.stringify(keep))}catch(e){return Promise.reject(e)}return Promise.resolve()};
-const go=id=>{try{localStorage.setItem('dh_myplan',id)}catch(e){}const u=new URL(location.href);u.searchParams.set('plan',id);location.href=u.toString()};
-window.__dhFork=()=>{if(!confirm('Make your own private copy of this design? You\'ll get a new link, and the original stays exactly as it is.'))return;const id=newId();exportData().then(d=>copyTo(id,d)).then(()=>go(id),()=>alert('Couldn’t make a copy. Check your connection and try again.'))};
+const go=id=>{try{localStorage.setItem('dh_myplan',id)}catch(e){}const u=new URL(location.href);u.searchParams.delete('example');u.searchParams.set('plan',id);location.href=u.toString()};
+window.__dhFork=()=>{if(!confirm(example?'Start your own plan from this example house? You\'ll get your own private link to change anything you like. The example stays as it is.':'Make your own private copy of this design? You\'ll get a new link, and the original stays exactly as it is.'))return;const id=newId();exportData().then(d=>copyTo(id,d)).then(()=>go(id),()=>alert('Couldn’t make a copy. Check your connection and try again.'))};
 window.__dhBlank=()=>{if(!confirm('Start a brand-new blank plan? This one stays saved at its own link.'))return;go(newId())};
 window.__dhShare=btn=>{const t=location.href;const done=()=>{const o=btn.textContent;btn.textContent='Link copied!';setTimeout(()=>btn.textContent=o,1800)};
   if(navigator.clipboard)navigator.clipboard.writeText(t).then(done,()=>prompt('Copy this link:',t));else prompt('Copy this link:',t)};
@@ -622,7 +632,7 @@ function renderPeople(){const seen=new Set(),out=[];const list=peers.length?peer
  for(const p of list){const pr=p.presence||{};if(p.kind==='agent')continue;if(!pr.name&&!p.sameTab)continue;const key=p.sameTab?'me':p.peer;if(seen.has(key))continue;seen.add(key);const nm=String(p.sameTab?(me?.name||'You'):pr.name||'Someone').slice(0,20);const c=okColor(p.sameTab?me?.c:pr.c);const fl=allFloors().find(x=>x.id===(pr.f||'main'));
   out.push(`<button class="av${follow===p.peer?' fol':''}" ${p.sameTab?'disabled':`data-peer="${esc(p.peer)}" title="${follow===p.peer?'Stop following':'Follow '+esc(nm)+'’s view'}"`}><i style="background:${c}">${esc(nm[0]?.toUpperCase()||'?')}</i>${esc(nm)}${p.sameTab?' (you)':fl&&(pr.f||'main')!==floor?' · '+esc(fl.name):''}</button>`)}
  $('#people').innerHTML=out.join('');const others=out.length-1;
- $('#stat').textContent=!room?(db?'Saved in this browser only':'Solo mode'):others>0?`Live · ${others+1} here`:'Live · waiting for your partner'}
+ $('#stat').textContent=!room?(window.__dhExample?'Example · changes not saved':db?'Saved in this browser only':'Solo mode'):others>0?`Live · ${others+1} here`:'Live · waiting for your partner'}
 $('#people').addEventListener('click',e=>{const b=e.target.closest('[data-peer]');if(!b)return;follow=follow===b.dataset.peer?null:b.dataset.peer;pres({follow:follow?{of:follow}:null});applyFollow();renderPeople()});
 function applyFollow(){if(!follow)return;const p=peers.find(x=>x.peer===follow);if(!p){follow=null;return}const pr=p.presence||{};if(pr.f&&pr.f!==floor&&allFloors().some(x=>x.id===pr.f)){floor=pr.f;renderFloors()}if(Array.isArray(pr.vw)&&pr.vw.every(isFinite))view={x:+pr.vw[0],y:+pr.vw[1],w:clamp(+pr.vw[2],6,500)};else if(Array.isArray(pr.cur)){const r=svg.getBoundingClientRect();view.x=pr.cur[0]-view.w/2;view.y=pr.cur[1]-view.w*r.height/r.width/2}sched()}
 
@@ -888,7 +898,7 @@ function build3d(){if(!T3)return;const {THREE,grp}=T3;
 
 /* ---------- connect ---------- */
 matDefs();renderTools();renderFloors();renderPeople();setTab('item');sched();
-if(!me)askWho();
+if(!me&&!window.__dhExample)askWho();
 const loadT=setTimeout(()=>{if(!db){$('#stat').textContent='Solo mode · not saving';toast('Shared saving isn’t available here, so changes stay on this screen.')}},10000);
 (async()=>{
  const d=await (window.claude?.use?.('db')??Promise.resolve(null)).catch(()=>null);
@@ -916,6 +926,10 @@ const loadT=setTimeout(()=>{if(!db){$('#stat').textContent='Solo mode · not sav
 #dhBar>button:focus-visible,#dhMenu :focus-visible{outline:3px solid #2c5be0;outline-offset:2px}
 #dhBar .pri{background:#ff5a3c;color:#fff;border-color:transparent}
 #dhBar>button[hidden]{display:none}
+#dhBanner{position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:999px;background:#13203d;color:#fff;font-size:15px;box-shadow:0 8px 24px #0b142440;max-width:calc(100vw - 24px)}
+#dhBanner b{color:#ffb3a3}
+#dhBanner button{font:inherit;font-weight:700;border:0;border-radius:999px;background:#ff5a3c;color:#fff;min-height:36px;padding:0 16px;cursor:pointer;white-space:nowrap}
+@media (max-width:700px){#dhBanner span{display:none}}
 #dhMenu{position:absolute;left:0;bottom:50px;min-width:230px;padding:6px;border-radius:14px;background:var(--bg,#fff);border:1px solid var(--bd,#d5dae3);box-shadow:0 12px 32px #0b142433;display:flex;flex-direction:column;gap:2px}
 #dhMenu[hidden]{display:none}
 #dhMenu button,#dhMenu label,#dhMenu a{box-shadow:none;border:0;border-radius:10px;justify-content:flex-start;width:100%;font-weight:500}
@@ -947,7 +961,15 @@ const loadT=setTimeout(()=>{if(!db){$('#stat').textContent='Solo mode · not sav
   document.addEventListener('click',function(e){if(!menu.hidden&&!menu.contains(e.target))set(false)});
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!menu.hidden){set(false);more.focus()}},true);
   menu.querySelector('label').addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();this.querySelector('input').click()}});
-  if(!window.__dhIsMine)document.getElementById('dhForkBtn').hidden=false;
+  var fb=document.getElementById('dhForkBtn');
+  if(window.__dhExample){
+    fb.textContent='Use this design';fb.hidden=false;
+    document.getElementById('dhShareBtn').hidden=true;
+    var ban=document.createElement('div');ban.id='dhBanner';ban.setAttribute('role','status');
+    ban.innerHTML='<b>Example house</b><span>Look around and try things out. Changes here aren\u2019t saved.</span><button type="button" onclick="__dhFork()">Use this design</button>';
+    document.body.appendChild(ban);
+    var h=document.getElementById('hint');if(h)h.style.display='none';
+  }else if(!window.__dhIsMine)fb.hidden=false;
   document.getElementById('dhPlanName').textContent='Plan: '+(window.__dhPlan||'');
 })();
 </script>
