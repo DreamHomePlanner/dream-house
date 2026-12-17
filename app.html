@@ -2,6 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-XKDPdm/FJSHUHGDmI1etWJ0h1BDn0NzxUw3qXSXtuo8=' 'sha256-3nmKS75Xl0oorclOasR3makX8eg5/2OytmfVYcs7iOg=' 'sha256-2VIs+rvMNKPTcbmCDxaUzdXiTLmmOOLcXqncpck93LY=' 'sha256-7NggQEIo9PI3KbbTZGi3Y3/ZrPpWCkrQ3mpBrCwtuxc=' https://www.gstatic.com https://apis.google.com https://cdnjs.cloudflare.com https://*.firebaseio.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com; frame-src https://thedreamhome.firebaseapp.com https://*.firebaseio.com https://apis.google.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+
+
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dream house planner</title>
 <meta name="claude:search" content="A shared house-design studio where two people draw rooms, walls, doors, windows and furniture on a blueprint grid at the same time and see each other's live cursors. It has a furniture library, a 3D dollhouse view, several floors, a measuring tape, a point-here ping, a must-have list, chat and a build-cost estimate. Similar to Floorplanner or Planner 5D, made for couples planning a future home from different places.">
@@ -224,77 +228,152 @@ window.FIREBASE_CONFIG = {
 };
 </script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
-/* Connects the planner to Firebase (live) or, without settings, to this browser only. */
+/* Connects the planner to Firebase with Google sign-in, owner/member access and invite links.
+   Without Firebase settings it falls back to saving in this browser only. */
 (()=>{
-const newId=()=>{const a=new Uint8Array(9);crypto.getRandomValues(a);return Array.from(a,b=>'abcdefghijkmnpqrstuvwxyz23456789'[b%32]).join('')};
+const ALPH='abcdefghijkmnpqrstuvwxyz23456789';
+const rnd=n=>{const a=new Uint8Array(n);crypto.getRandomValues(a);return Array.from(a,b=>ALPH[b%32]).join('')};
+const newId=()=>rnd(10);
 const url=new URL(location.href);
 const example=url.searchParams.has('example');
-let plan=example?'example':(url.searchParams.get('plan')||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,60);
-let mine=null;try{mine=localStorage.getItem('dh_myplan')}catch(e){}
-if(!plan&&!example){plan=mine||newId();mine=plan;try{localStorage.setItem('dh_myplan',plan)}catch(e){}url.searchParams.set('plan',plan);history.replaceState(null,'',url)}
-window.__dhIsMine=plan===mine;
+const okPlan=v=>/^[A-Za-z0-9_-]{1,64}$/.test(v||'');
+let plan=example?'example':(url.searchParams.get('plan')||'');
+if(plan&&!okPlan(plan))plan='';
+const invite=url.searchParams.get('invite')||'',inviteRole=url.searchParams.get('r')==='view'?'view':'edit';
 const clean=v=>JSON.parse(JSON.stringify(v));
 const cfg=window.FIREBASE_CONFIG||{};
-const live=!!(cfg.apiKey&&cfg.databaseURL&&window.firebase);
-let db,room=null,exportData,importData;
-if(live)firebase.initializeApp(cfg);
-if(example){
-  /* View-only example: loaded from a fixed file, edits stay on this screen and are never saved. */
-  let data={},orig=null;const subs=[];const notify=()=>subs.forEach(f=>f());const col=n=>data[n]||(data[n]={});
-  const ready=fetch('example.json',{cache:'no-cache'}).then(r=>r.json()).then(j=>{orig=j;data=clean(j)}).catch(()=>{data={}});
+const live=!!(cfg.apiKey&&cfg.databaseURL&&window.firebase&&firebase.auth);
+const DATA=['items','floors','settings','msgs','wish'];
+let db=null,room=null,exportData,importData,role='owner',user=null,fbdb=null;
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+window.__dhExample=example;window.__dhLive=live;
+
+/* ---------- small UI helpers (no inline handlers; text set with textContent) ---------- */
+const el=(tag,props={},kids=[])=>{const e=document.createElement(tag);for(const k in props){if(k==='text')e.textContent=props[k];else if(k==='class')e.className=props[k];else if(k.startsWith('on'))e.addEventListener(k.slice(2),props[k]);else e.setAttribute(k,props[k])}for(const c of[].concat(kids))if(c)e.append(c);return e};
+function gate(title,body,buttons){let g=document.getElementById('dhGate');if(g)g.remove();g=el('div',{id:'dhGate',role:'dialog','aria-modal':'true','aria-labelledby':'dhGateT'},[el('div',{class:'card'},[el('div',{class:'logo','aria-hidden':'true'}),el('h1',{id:'dhGateT',text:title}),el('p',{text:body}),el('div',{class:'btns'},buttons),el('a',{href:'./',class:'home',text:'← Home page'})])]);document.body.append(g);const f=g.querySelector('button');f&&f.focus();return g}
+const closeGate=()=>{const g=document.getElementById('dhGate');g&&g.remove()};
+const gbtn=(text,fn,cls='pri')=>el('button',{type:'button',class:cls,text,onclick:fn});
+
+/* Defense in depth: every value read from storage is cleaned before the planner sees it. */
+const NUMK=new Set(['x','y','w','h','r','x1','y1','x2','y2','th','z','at','o','cost','mainO','fs','ts','ver','n']);
+const IDK=new Set(['t','k','mat','f','sel','id','role','kind']);
+const NUMARR=new Set(['pts','cur','vw']);
+const okHex=v=>typeof v==='string'&&/^#[0-9a-fA-F]{3,8}$/.test(v)?v:undefined;
+const okNum=v=>{const n=typeof v==='number'?v:(typeof v==='string'&&v.trim()!==''?Number(v):NaN);return isFinite(n)?n:undefined};
+const sanV=(v,k,d)=>{if(d>6||v===null||v===undefined)return undefined;
+  if(NUMK.has(k))return okNum(v);
+  if(k==='t'&&typeof v==='number')return okNum(v);
+  if(IDK.has(k))return typeof v==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(v)?v:undefined;
+  if(k==='c')return okHex(v);
+  if(NUMARR.has(k)){if(!Array.isArray(v))return undefined;const out=v.slice(0,500).map(x=>Array.isArray(x)?x.slice(0,4).map(okNum):okNum(x));return out.flat(2).every(x=>x!==undefined)?out:undefined}
+  if(typeof v==='boolean')return v;
+  if(typeof v==='number')return isFinite(v)?v:undefined;
+  if(typeof v==='string')return v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').slice(0,4000);
+  if(Array.isArray(v))return v.slice(0,200).map(x=>sanV(x,'',d+1)).filter(x=>x!==undefined);
+  if(typeof v==='object'){const o={};for(const kk of Object.keys(v).slice(0,80)){if(!/^[A-Za-z0-9_$-]{1,64}$/.test(kk))continue;const r=sanV(v[kk],kk,d+1);if(r!==undefined)o[kk]=r}return o}
+  return undefined};
+const sanDoc=v=>v&&typeof v==='object'&&!Array.isArray(v)?sanV(v,'',0):v;
+const okId=id=>/^[A-Za-z0-9_-]{1,64}$/.test(id);
+const wrapDb=d=>({
+  collection(n){const c=d.collection(n);return{onSnapshot(cb,err){return c.onSnapshot(s=>cb({...s,docs:s.docs.filter(x=>okId(x.id)).map(x=>({id:x.id,data:()=>sanDoc(x.data())}))}),err)}}},
+  doc(path){const r=d.doc(path);const ro=()=>role==='view'&&!example?Promise.reject(new Error('view only')):null;return{set:v=>ro()||r.set(v),delete:()=>ro()||r.delete(),onSnapshot(cb,err){return r.onSnapshot(s=>cb({...s,exists:s.exists,id:s.id,data:()=>sanDoc(s.data())}),err)}}}});
+const wrapRoom=r=>r&&({presence:p=>r.presence(p),onPeers(cb,err){return r.onPeers(ch=>cb({peers:(ch.peers||[]).filter(x=>x&&okId(String(x.peer))).map(x=>({peer:String(x.peer),sameTab:!!x.sameTab,presence:sanDoc(x.presence||{})||{}}))}),err)}});
+
+/* ---------- example mode: fixed file, nothing saved ---------- */
+let exampleData=null;
+function exampleDb(){let data={};const subs=[];const notify=()=>subs.forEach(f=>f());const col=n=>data[n]||(data[n]={});
+  const ready=fetch('example.json',{cache:'no-cache'}).then(r=>r.json()).then(j=>{exampleData=j;data=clean(j)}).catch(()=>{data={}});
   const sub=f=>{subs.push(f);ready.then(f);return()=>{const i=subs.indexOf(f);if(i>=0)subs.splice(i,1)}};
-  db={collection(n){return{onSnapshot(cb){return sub(()=>{const c=col(n);cb({docs:Object.keys(c).map(id=>({id,data:()=>clean(c[id])})),metadata:{}})})}}},
-      doc(path){const[c,id]=path.split('/');return{set(v){col(c)[id]=clean(v);setTimeout(notify,0);return Promise.resolve()},delete(){delete col(c)[id];setTimeout(notify,0);return Promise.resolve()},onSnapshot(cb){return sub(()=>{const v=col(c)[id];cb({exists:v!==undefined,id,data:()=>v===undefined?undefined:clean(v),metadata:{}})})}}}};
-  exportData=()=>ready.then(()=>clean(orig||{}));
-  importData=()=>Promise.reject();
-}else if(live){
-  const R=firebase.database().ref('plans/'+plan);
-  const snapDocs=snap=>{const v=snap.val()||{};return{docs:Object.keys(v).map(id=>({id,data:()=>v[id]})),metadata:{fromCache:false}}};
-  db={
-    collection(name){return{onSnapshot(cb,err){const r=R.child(name),f=s=>cb(snapDocs(s));r.on('value',f,e=>err&&err(e));return()=>r.off('value',f)}}},
-    doc(path){const r=R.child(path);return{
-      set:v=>r.set(clean(v)),
-      delete:()=>r.remove(),
-      onSnapshot(cb,err){const f=s=>cb({exists:s.exists(),id:s.key,data:()=>s.val(),metadata:{}});r.on('value',f,e=>err&&err(e));return()=>r.off('value',f)}}}
-  };
-  const me='t'+Math.random().toString(36).slice(2,10),P=R.child('presence'),mine=P.child(me);
-  let state={},timer=null,last=0;
-  const flush=()=>{timer=null;last=Date.now();mine.set({p:clean(state),ts:firebase.database.ServerValue.TIMESTAMP})};
-  mine.onDisconnect().remove();
-  setInterval(()=>{if(Object.keys(state).length)flush()},20000);
-  window.addEventListener('pagehide',()=>mine.remove());
-  room={
-    presence(p){Object.assign(state,p);for(const k in state)if(state[k]===null||state[k]===undefined)delete state[k];const wait=90-(Date.now()-last);if(wait<=0){clearTimeout(timer);flush()}else if(!timer)timer=setTimeout(flush,wait);return Promise.resolve()},
-    onPeers(cb,err){P.on('value',s=>{const v=s.val()||{},now=Date.now();const peers=Object.keys(v).filter(id=>id===me||!v[id].ts||now-v[id].ts<60000).map(id=>({peer:id,sameTab:id===me,presence:v[id].p||{}}));if(!peers.some(x=>x.sameTab))peers.push({peer:me,sameTab:true,presence:state});cb({peers})},e=>err&&err(e))}
-  };
-  exportData=()=>R.once('value').then(s=>{const v=s.val()||{};delete v.presence;return v});
-  importData=d=>{const keep={};for(const k of['items','floors','settings','msgs','wish'])if(d[k])keep[k]=d[k];return R.update({items:null,floors:null,settings:null,msgs:null,wish:null}).then(()=>R.update(clean(keep)))};
-}else{
+  exportData=()=>ready.then(()=>clean(exampleData||{}));importData=()=>Promise.reject();
+  return{collection(n){return{onSnapshot(cb){return sub(()=>{const c=col(n);cb({docs:Object.keys(c).map(id=>({id,data:()=>clean(c[id])})),metadata:{}})})}}},
+    doc(path){const[c,id]=path.split('/');return{set(v){col(c)[id]=clean(v);setTimeout(notify,0);return Promise.resolve()},delete(){delete col(c)[id];setTimeout(notify,0);return Promise.resolve()},onSnapshot(cb){return sub(()=>{const v=col(c)[id];cb({exists:v!==undefined,id,data:()=>v===undefined?undefined:clean(v),metadata:{}})})}}}}}
+
+/* ---------- local mode: this browser only (used when Firebase is not set up) ---------- */
+function localDb(){if(!plan){plan=lsGet('dh_myplan')||newId();lsSet('dh_myplan',plan);url.searchParams.set('plan',plan);history.replaceState(null,'',url)}
   const KEY='dreamhouse_'+plan;let data;try{data=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){data={}}
-  const subs=[];const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('Browser storage is full; use Export to keep a copy.')}};
-  const notify=()=>subs.forEach(f=>f());const col=n=>data[n]||(data[n]={});
-  const sub=f=>{subs.push(f);setTimeout(f,0);return()=>{const i=subs.indexOf(f);if(i>=0)subs.splice(i,1)}};
-  db={collection(n){return{onSnapshot(cb){return sub(()=>{const c=col(n);cb({docs:Object.keys(c).map(id=>({id,data:()=>clean(c[id])})),metadata:{}})})}}},
-      doc(path){const[c,id]=path.split('/');return{set(v){col(c)[id]=clean(v);save();setTimeout(notify,0);return Promise.resolve()},delete(){delete col(c)[id];save();setTimeout(notify,0);return Promise.resolve()},onSnapshot(cb){return sub(()=>{const v=col(c)[id];cb({exists:v!==undefined,id,data:()=>v===undefined?undefined:clean(v),metadata:{}})})}}}};
+  const subs=[];const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('Browser storage is full; download a design file to keep a copy.')}};
+  const notify=()=>subs.forEach(f=>f());const col=n=>data[n]||(data[n]={});const sub=f=>{subs.push(f);setTimeout(f,0);return()=>{const i=subs.indexOf(f);if(i>=0)subs.splice(i,1)}};
   window.addEventListener('storage',e=>{if(e.key===KEY){try{data=JSON.parse(e.newValue)||{}}catch(_){data={}}notify()}});
-  exportData=()=>Promise.resolve(clean(data));
-  importData=d=>{data=clean(d);save();notify();return Promise.resolve()};
+  exportData=()=>Promise.resolve(clean(data));importData=d=>{data=clean(d);save();notify();return Promise.resolve()};
+  return{collection(n){return{onSnapshot(cb){return sub(()=>{const c=col(n);cb({docs:Object.keys(c).map(id=>({id,data:()=>clean(c[id])})),metadata:{}})})}}},
+    doc(path){const[c,id]=path.split('/');return{set(v){col(c)[id]=clean(v);save();setTimeout(notify,0);return Promise.resolve()},delete(){delete col(c)[id];save();setTimeout(notify,0);return Promise.resolve()},onSnapshot(cb){return sub(()=>{const v=col(c)[id];cb({exists:v!==undefined,id,data:()=>v===undefined?undefined:clean(v),metadata:{}})})}}}}}
+
+/* ---------- live mode: Firebase with sign-in ---------- */
+const P=id=>fbdb.ref('plans/'+id);
+function liveDb(){const R=P(plan);
+  const snapDocs=s=>{const v=s.val()||{};return{docs:Object.keys(v).map(id=>({id,data:()=>v[id]})),metadata:{fromCache:false}}};
+  exportData=()=>Promise.all(DATA.map(k=>R.child(k).once('value').then(s=>[k,s.val()]))).then(a=>{const o={};for(const[k,v]of a)if(v)o[k]=v;return o});
+  importData=d=>{const up={};for(const k of DATA)up[k]=d&&d[k]?clean(d[k]):null;return R.update(up)};
+  return{collection(n){return{onSnapshot(cb,err){const r=R.child(n),f=s=>cb(snapDocs(s));r.on('value',f,e=>err&&err(e));return()=>r.off('value',f)}}},
+    doc(path){const r=R.child(path);return{set:v=>r.set(clean(v)),delete:()=>r.remove(),
+      onSnapshot(cb,err){const f=s=>cb({exists:s.exists(),id:s.key,data:()=>s.val(),metadata:{}});r.on('value',f,e=>err&&err(e));return()=>r.off('value',f)}}}}}
+function liveRoom(){const me='t'+rnd(10),PR=P(plan).child('presence'),mine=PR.child(me);let state={},timer=null,last=0;
+  const flush=()=>{timer=null;last=Date.now();mine.set({uid:user.uid,p:clean(state),ts:firebase.database.ServerValue.TIMESTAMP}).catch(()=>{})};
+  mine.onDisconnect().remove();setInterval(()=>{if(Object.keys(state).length)flush()},20000);window.addEventListener('pagehide',()=>mine.remove());
+  return{presence(p){Object.assign(state,p);for(const k in state)if(state[k]===null||state[k]===undefined)delete state[k];const wait=90-(Date.now()-last);if(wait<=0){clearTimeout(timer);flush()}else if(!timer)timer=setTimeout(flush,wait);return Promise.resolve()},
+    onPeers(cb,err){PR.on('value',s=>{const v=s.val()||{},now=Date.now();const peers=Object.keys(v).filter(id=>id===me||!v[id].ts||now-v[id].ts<60000).map(id=>({peer:id,sameTab:id===me,presence:v[id].p||{}}));if(!peers.some(x=>x.sameTab))peers.push({peer:me,sameTab:true,presence:state});cb({peers})},e=>err&&err(e))}}}
+
+const index=(id,r)=>fbdb.ref('users/'+user.uid+'/plans/'+id).set({role:r,at:firebase.database.ServerValue.TIMESTAMP}).catch(()=>{});
+const claim=id=>P(id).child('meta').set({owner:user.uid,created:firebase.database.ServerValue.TIMESTAMP});
+function whoAmI(){return P(plan).child('meta/owner').once('value').then(s=>{if(s.val()===user.uid)return'owner';return P(plan).child('members/'+user.uid+'/role').once('value').then(m=>m.val()||null)})}
+async function openPlan(){
+  if(!plan){const s=await fbdb.ref('users/'+user.uid+'/plans').once('value').catch(()=>null);const v=(s&&s.val())||{};
+    const ids=Object.keys(v).filter(okPlan).sort((a,b)=>(v[b].at||0)-(v[a].at||0));const pref=lsGet('dh_myplan');
+    plan=(pref&&v[pref])?pref:ids[0]||'';
+    if(!plan){plan=newId();await claim(plan)}
+    url.searchParams.set('plan',plan);history.replaceState(null,'',url)}
+  if(invite){await P(plan).child('members/'+user.uid).set({role:inviteRole,via:invite,name:String(user.displayName||'').slice(0,60)}).catch(()=>{});
+    url.searchParams.delete('invite');url.searchParams.delete('r');history.replaceState(null,'',url)}
+  let r=await whoAmI().catch(()=>null);
+  if(!r){try{await claim(plan);r='owner'}catch(e){r=null}}
+  if(!r)return false;
+  role=r;lsSet('dh_myplan',plan);index(plan,r);return true}
+
+let resolveReady;const ready=new Promise(r=>resolveReady=r);
+function finish(d,rm){db=d;room=rm;resolveReady()}
+if(example){finish(exampleDb(),null)}
+else if(!live){finish(localDb(),null)}
+else{
+  firebase.initializeApp(cfg);fbdb=firebase.database();
+  const auth=firebase.auth();
+  const signIn=()=>{const pr=new firebase.auth.GoogleAuthProvider();pr.setCustomParameters({prompt:'select_account'});auth.signInWithPopup(pr).catch(e=>{if(e&&e.code==='auth/popup-blocked')auth.signInWithRedirect(pr);else if(e&&e.code!=='auth/popup-closed-by-user'&&e.code!=='auth/cancelled-popup-request')alert('Sign-in didn’t work: '+(e.message||e.code))})};
+  window.__dhSignOut=()=>auth.signOut().then(()=>location.href='./');
+  let started=false;
+  auth.onAuthStateChanged(async u=>{
+    if(!u){started=false;gate(invite?'You’ve been invited to a dream house plan':'Sign in to open your plans',invite?'Sign in with Google to accept the invite. Only people the owner invites can see this plan.':'Your plans are private. Sign in with Google so only you, and the people you invite, can open them.',[gbtn('Continue with Google',signIn)]);return}
+    if(started)return;started=true;user=u;window.__dhUser={name:u.displayName||'',email:u.email||''};
+    gate('Opening your plan…','',[]);
+    const ok=await openPlan().catch(()=>false);
+    if(!ok){gate('You don’t have access to this plan','This plan is private. Ask its owner to send you an invite link, or start a plan of your own.',[gbtn('Start my own plan',()=>{const u2=new URL(location.href);u2.search='';location.href=u2.toString()}),gbtn('Use a different Google account',()=>auth.signOut(),'sec')]);return}
+    closeGate();finish(liveDb(),liveRoom());window.dispatchEvent(new CustomEvent('dh-ready'))});
 }
-window.claude={use:n=>Promise.resolve(n==='db'?db:n==='room'?room:null)};
-window.__dhLive=live;window.__dhPlan=plan;window.__dhExample=example;
-const copyTo=(id,d)=>{const keep={};for(const k of['items','floors','settings','wish'])if(d&&d[k])keep[k]=d[k];
-  if(live)return firebase.database().ref('plans/'+id).set(clean(keep));
-  try{localStorage.setItem('dreamhouse_'+id,JSON.stringify(keep))}catch(e){return Promise.reject(e)}return Promise.resolve()};
-const go=id=>{try{localStorage.setItem('dh_myplan',id)}catch(e){}const u=new URL(location.href);u.searchParams.delete('example');u.searchParams.set('plan',id);location.href=u.toString()};
-window.__dhFork=()=>{if(!confirm(example?'Start your own plan from this example house? You\'ll get your own private link to change anything you like. The example stays as it is.':'Make your own private copy of this design? You\'ll get a new link, and the original stays exactly as it is.'))return;const id=newId();exportData().then(d=>copyTo(id,d)).then(()=>go(id),()=>alert('Couldn’t make a copy. Check your connection and try again.'))};
-window.__dhBlank=()=>{if(!confirm('Start a brand-new blank plan? This one stays saved at its own link.'))return;go(newId())};
-window.__dhShare=btn=>{const t=location.href;const done=()=>{const o=btn.textContent;btn.textContent='Link copied!';setTimeout(()=>btn.textContent=o,1800)};
-  if(navigator.clipboard)navigator.clipboard.writeText(t).then(done,()=>prompt('Copy this link:',t));else prompt('Copy this link:',t)};
-window.__dhExport=()=>exportData().then(data=>{const blob=new Blob([JSON.stringify({app:'dream-house-planner',version:1,plan,saved:new Date().toISOString(),data},null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='dream-house-'+plan+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)});
-window.__dhImport=file=>{const r=new FileReader();r.onload=()=>{let d;try{const j=JSON.parse(r.result);d=j.data||j;if(typeof d!=='object'||!d)throw 0}catch(e){alert('That file isn’t a Dream house planner design.');return}
-  if(!confirm('Replace the design'+(live?' everyone sees in this plan':' in this browser')+' with the one in “'+file.name+'”? Export first if you want to keep the current one.'))return;importData(d).then(()=>setTimeout(()=>location.reload(),300),()=>alert('Couldn’t import that design.'))};r.readAsText(file)};
+window.__dhRole=()=>role;window.__dhPlan=()=>plan;window.__dhIsOwner=()=>role==='owner';
+
+window.claude={use:n=>ready.then(()=>n==='db'?(db&&wrapDb(db)):n==='room'?wrapRoom(room):null)};
+
+/* ---------- actions ---------- */
+const go=id=>{lsSet('dh_myplan',id);const u=new URL(location.href);u.search='';u.searchParams.set('plan',id);location.href=u.toString()};
+const needUser=fn=>()=>{if(live&&!user){location.href='app.html'+(example?'?fork=example':'');return}fn()};
+function copyTo(id,d){const keep={};for(const k of['items','floors','settings','wish'])if(d&&d[k])keep[k]=clean(d[k]);
+  if(live)return claim(id).then(()=>P(id).update(keep)).then(()=>index(id,'owner'));
+  lsSet('dreamhouse_'+id,JSON.stringify(keep));return Promise.resolve()}
+window.__dhFork=()=>{if(!confirm(example?'Start your own plan from this example house? It will be private to you, and the example stays as it is.':'Make your own private copy of this design? You’ll get a new plan that only you can open, and the original stays exactly as it is.'))return;
+  if(live&&!user){lsSet('dh_pendingFork',example?'example':plan);location.href='app.html';return}
+  const id=newId();exportData().then(d=>copyTo(id,d)).then(()=>go(id),()=>alert('Couldn’t make a copy. Check your connection and try again.'))};
+window.__dhBlank=()=>{if(!confirm('Start a brand-new blank plan? This one stays saved.'))return;const id=newId();(live&&user?claim(id).then(()=>index(id,'owner')):Promise.resolve()).then(()=>go(id),()=>alert('Couldn’t start a new plan.'))};
+window.__dhInvite=(r)=>{const t=rnd(22);return fbdb.ref('invites/'+plan+'/'+t).set({role:r,created:firebase.database.ServerValue.TIMESTAMP}).then(()=>{const u=new URL(location.href);u.search='';u.searchParams.set('plan',plan);u.searchParams.set('invite',t);u.searchParams.set('r',r);return u.toString()})};
+window.__dhAccess=()=>Promise.all([P(plan).child('members').once('value'),fbdb.ref('invites/'+plan).once('value')]).then(([m,i])=>({members:m.val()||{},invites:i.val()||{}}));
+window.__dhRemoveMember=uid=>P(plan).child('members/'+uid).remove();
+window.__dhRevokeInvite=t=>fbdb.ref('invites/'+plan+'/'+t).remove();
+window.__dhLeave=()=>{if(!confirm('Leave this plan? You’ll need a new invite to come back.'))return;P(plan).child('members/'+user.uid).remove().then(()=>fbdb.ref('users/'+user.uid+'/plans/'+plan).remove()).then(()=>{lsSet('dh_myplan','');location.href='./'})};
+window.__dhExport=()=>exportData().then(data=>{const blob=new Blob([JSON.stringify({app:'dream-house-planner',version:2,saved:new Date().toISOString(),data},null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='dream-house-design.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)});
+window.__dhImport=file=>{if(role==='view'){alert('You have view-only access to this plan.');return}const r=new FileReader();r.onload=()=>{let d;try{const j=JSON.parse(r.result);d=sanDoc(j.data||j);if(!d||typeof d!=='object')throw 0}catch(e){alert('That file isn’t a Dream house planner design.');return}
+  if(!confirm('Replace this plan’s design with the one in “'+file.name+'”? Download a design file first if you want to keep the current one.'))return;importData(d).then(()=>setTimeout(()=>location.reload(),300),()=>alert('Couldn’t open that design here.'))};r.readAsText(file)};
+/* finish a fork started before sign-in */
+window.addEventListener('dh-ready',()=>{const pf=lsGet('dh_pendingFork');if(!pf)return;lsSet('dh_pendingFork','');if(pf==='example'){fetch('example.json').then(r=>r.json()).then(d=>{const id=newId();return copyTo(id,sanDoc(d)).then(()=>go(id))}).catch(()=>{})}});
 })();
 </script>
 <script>
@@ -926,6 +1005,28 @@ const loadT=setTimeout(()=>{if(!db){$('#stat').textContent='Solo mode · not sav
 #dhBar>button:focus-visible,#dhMenu :focus-visible{outline:3px solid #2c5be0;outline-offset:2px}
 #dhBar .pri{background:#ff5a3c;color:#fff;border-color:transparent}
 #dhBar>button[hidden]{display:none}
+#dhShare{position:fixed;inset:0;z-index:80;background:#0b142466;display:flex;align-items:center;justify-content:center;padding:16px}
+#dhShare[hidden]{display:none}
+#dhShare .card{position:relative;width:min(520px,100%);max-height:90vh;overflow:auto;background:var(--bg,#fff);color:inherit;border-radius:18px;padding:24px;box-shadow:0 24px 60px #0b142450}
+#dhShare h2{margin:0 0 6px;font-size:22px}#dhShare h3{margin:18px 0 6px;font-size:15px}
+#dhShare .mute{color:var(--mute,#6b7487);margin:0 0 14px;font-size:15px}
+#dhShare .row{display:flex;gap:8px;flex-wrap:wrap}
+#dhShare button{font:inherit;font-size:15px;font-weight:600;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--bd,#d5dae3);background:var(--bg,#fff);color:inherit;cursor:pointer}
+#dhShare button.pri{background:#ff5a3c;color:#fff;border-color:transparent}
+#dhShare .x{position:absolute;top:12px;right:12px;min-height:36px;width:36px;padding:0;font-size:20px}
+#dhNewLink{display:flex;gap:8px;margin-top:12px}#dhNewLink input{flex:1;min-width:0;font:inherit;font-size:14px;padding:8px 10px;border-radius:10px;border:1px solid var(--bd,#d5dae3);background:var(--panel,#f5f7fa);color:inherit}
+#dhShare .list{list-style:none;margin:0;padding:0}#dhShare .list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--bd,#e3e7ef);font-size:15px}
+#dhShare .list li button{min-height:32px;padding:0 12px;font-size:14px}
+#dhGate{position:fixed;inset:0;z-index:90;background:var(--bg,#f7f8fb);display:flex;align-items:center;justify-content:center;padding:20px}
+#dhGate .card{width:min(440px,100%);text-align:center}
+#dhGate .logo{width:56px;height:56px;margin:0 auto 18px;border-radius:14px;background:#ff5a3c url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M7 16 16 8l9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H8a1 1 0 0 1-1-1z' fill='%23fff'/%3E%3C/svg%3E") center/70% no-repeat}
+#dhGate h1{font-size:26px;margin:0 0 10px}#dhGate p{color:var(--mute,#6b7487);margin:0 0 22px;font-size:17px;line-height:1.5}
+#dhGate .btns{display:flex;flex-direction:column;gap:10px;align-items:center}
+#dhGate button{font:inherit;font-size:17px;font-weight:700;min-height:50px;min-width:260px;padding:0 24px;border-radius:999px;border:1px solid var(--bd,#d5dae3);background:var(--bg,#fff);color:inherit;cursor:pointer}
+#dhGate button.pri{background:#ff5a3c;color:#fff;border-color:transparent}
+#dhGate button:focus-visible,#dhShare button:focus-visible{outline:3px solid #2c5be0;outline-offset:2px}
+#dhGate .home{display:inline-block;margin-top:18px;color:var(--mute,#6b7487);font-size:15px}
+
 #dhBanner{position:fixed;top:62px;left:72px;z-index:40;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:999px;background:#13203d;color:#fff;font-size:15px;box-shadow:0 8px 24px #0b142440;max-width:calc(100vw - 24px)}
 #dhBanner b{color:#ffb3a3;white-space:nowrap}
 #dhBanner span{white-space:nowrap}
@@ -941,38 +1042,66 @@ const loadT=setTimeout(()=>{if(!db){$('#stat').textContent='Solo mode · not sav
 @media (max-width:700px){#dhBar{left:8px;bottom:8px}}
 </style>
 <div id="dhBar">
-  <button type="button" class="pri" id="dhForkBtn" hidden onclick="__dhFork()" title="Copy this design into a new private plan that's yours">Make my own copy</button>
-  <button type="button" id="dhShareBtn" onclick="__dhShare(this)" title="Copy this plan's link so someone can design with you live">Share link</button>
+  <button type="button" class="pri" id="dhForkBtn" hidden>Make my own copy</button>
+  <button type="button" id="dhShareBtn" hidden>Share</button>
   <button type="button" id="dhMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="dhMenu">Plan ⋯</button>
   <div id="dhMenu" role="menu" hidden>
-    <button type="button" role="menuitem" onclick="__dhFork()">Make my own copy</button>
-    <button type="button" role="menuitem" onclick="__dhBlank()">Start a new blank plan</button>
+    <button type="button" role="menuitem" data-act="fork">Make my own copy</button>
+    <button type="button" role="menuitem" data-act="blank">Start a new blank plan</button>
     <hr>
-    <button type="button" role="menuitem" onclick="__dhExport()">Download design file</button>
-    <label role="menuitem" tabindex="0">Open design file…<input type="file" accept=".json,application/json" hidden onchange="this.files[0]&&__dhImport(this.files[0]);this.value=''"></label>
+    <button type="button" role="menuitem" data-act="export">Download design file</button>
+    <label role="menuitem" tabindex="0" id="dhOpenFile">Open design file…<input type="file" accept=".json,application/json" hidden></label>
     <hr>
+    <button type="button" role="menuitem" data-act="leave" hidden>Leave this plan</button>
     <a role="menuitem" href="./">Home page</a>
-    <small id="dhPlanName"></small>
+    <button type="button" role="menuitem" data-act="signout" hidden>Sign out</button>
+    <small id="dhWho"></small>
   </div>
 </div>
+<div id="dhShare" role="dialog" aria-modal="true" aria-labelledby="dhShareT" hidden><div class="card">
+  <button type="button" class="x" id="dhShareX" aria-label="Close">×</button>
+  <h2 id="dhShareT">Share this plan</h2>
+  <p class="mute">Only people you invite can open it. Each link works for anyone who has it, until you turn it off.</p>
+  <div class="row"><button type="button" class="pri" data-inv="edit">Create edit link</button><button type="button" data-inv="view">Create view-only link</button></div>
+  <div id="dhNewLink" hidden><input id="dhLinkBox" readonly aria-label="Invite link"><button type="button" id="dhCopy">Copy</button></div>
+  <h3>People with access</h3><ul id="dhMembers" class="list"></ul>
+  <h3>Active invite links</h3><ul id="dhInvites" class="list"></ul>
+</div></div>
 <script>
 (function(){
-  var more=document.getElementById('dhMoreBtn'),menu=document.getElementById('dhMenu');
+  var $=function(i){return document.getElementById(i)};
+  var more=$('dhMoreBtn'),menu=$('dhMenu');
   function set(o){menu.hidden=!o;more.setAttribute('aria-expanded',o)}
   more.addEventListener('click',function(e){e.stopPropagation();set(menu.hidden)});
   document.addEventListener('click',function(e){if(!menu.hidden&&!menu.contains(e.target))set(false)});
-  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!menu.hidden){set(false);more.focus()}},true);
-  menu.querySelector('label').addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();this.querySelector('input').click()}});
-  var fb=document.getElementById('dhForkBtn');
-  if(window.__dhExample){
-    fb.textContent='Use this design';fb.hidden=false;
-    document.getElementById('dhShareBtn').hidden=true;
-    var ban=document.createElement('div');ban.id='dhBanner';ban.setAttribute('role','status');
-    ban.innerHTML='<b>Example house</b><span>Look around and try things out. Changes here aren\u2019t saved.</span><button type="button" onclick="__dhFork()">Use this design</button>';
-    document.body.appendChild(ban);
-    var h=document.getElementById('hint');if(h)h.style.display='none';
-  }else if(!window.__dhIsMine)fb.hidden=false;
-  document.getElementById('dhPlanName').textContent='Plan: '+(window.__dhPlan||'');
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'){if(!menu.hidden){set(false);more.focus()}if(!$('dhShare').hidden)closeShare()}},true);
+  menu.addEventListener('click',function(e){var b=e.target.closest('[data-act]');if(!b)return;set(false);var a=b.dataset.act;
+    if(a==='fork')__dhFork();if(a==='blank')__dhBlank();if(a==='export')__dhExport();if(a==='leave')__dhLeave();if(a==='signout')__dhSignOut()});
+  var lab=$('dhOpenFile'),inp=lab.querySelector('input');
+  lab.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();inp.click()}});
+  inp.addEventListener('change',function(){if(this.files[0])__dhImport(this.files[0]);this.value=''});
+  $('dhForkBtn').addEventListener('click',function(){__dhFork()});
+  /* share dialog */
+  function closeShare(){$('dhShare').hidden=true;$('dhShareBtn').focus()}
+  $('dhShareX').addEventListener('click',closeShare);
+  $('dhShare').addEventListener('click',function(e){if(e.target===this)closeShare()});
+  function li(text,btnText,fn){var l=document.createElement('li');var sp=document.createElement('span');sp.textContent=text;l.appendChild(sp);if(btnText){var b=document.createElement('button');b.type='button';b.textContent=btnText;b.addEventListener('click',fn);l.appendChild(b)}return l}
+  function refresh(){__dhAccess().then(function(a){var ul=$('dhMembers');ul.innerHTML='';ul.appendChild(li('You (owner)'));
+      Object.keys(a.members).forEach(function(uid){var m=a.members[uid]||{};ul.appendChild(li((m.name||'Someone')+' · '+(m.role==='view'?'can view':'can edit'),'Remove',function(){if(confirm('Remove '+(m.name||'this person')+' from the plan?'))__dhRemoveMember(uid).then(refresh)}))});
+      var iv=$('dhInvites');iv.innerHTML='';var ks=Object.keys(a.invites);if(!ks.length)iv.appendChild(li('None'));
+      ks.forEach(function(t){var v=a.invites[t]||{};iv.appendChild(li((v.role==='view'?'View-only':'Edit')+' link ending …'+t.slice(-4),'Turn off',function(){__dhRevokeInvite(t).then(refresh)}))})}).catch(function(){})}
+  $('dhShareBtn').addEventListener('click',function(){$('dhShare').hidden=false;$('dhNewLink').hidden=true;refresh();$('dhShareX').focus()});
+  document.querySelectorAll('[data-inv]').forEach(function(b){b.addEventListener('click',function(){__dhInvite(b.dataset.inv).then(function(link){$('dhLinkBox').value=link;$('dhNewLink').hidden=false;$('dhLinkBox').select();refresh()},function(){alert('Couldn’t create a link. Check your connection.')})})});
+  $('dhCopy').addEventListener('click',function(){var t=$('dhLinkBox').value,b=this;function ok(){b.textContent='Copied!';setTimeout(function(){b.textContent='Copy'},1600)}if(navigator.clipboard)navigator.clipboard.writeText(t).then(ok,function(){$('dhLinkBox').select()});else $('dhLinkBox').select()});
+  function banner(title,text,btn){var ban=document.createElement('div');ban.id='dhBanner';ban.setAttribute('role','status');var b=document.createElement('b');b.textContent=title;var sp=document.createElement('span');sp.textContent=text;ban.appendChild(b);ban.appendChild(sp);if(btn){var x=document.createElement('button');x.type='button';x.textContent=btn;x.addEventListener('click',function(){__dhFork()});ban.appendChild(x)}document.body.appendChild(ban);var h=$('hint');if(h)h.style.display='none'}
+  var fb=$('dhForkBtn');
+  if(window.__dhExample){fb.textContent='Use this design';fb.hidden=false;banner('Example house','Look around and try things out. Changes here aren’t saved.','Use this design');return}
+  if(!window.__dhLive){$('dhShareBtn').hidden=true;return}
+  window.addEventListener('dh-ready',function(){var r=__dhRole(),u=window.__dhUser||{};
+    menu.querySelector('[data-act=signout]').hidden=false;$('dhWho').textContent='Signed in'+(u.email?' as '+u.email:'')+' · '+(r==='owner'?'owner':r==='view'?'can view':'can edit');
+    if(r==='owner')$('dhShareBtn').hidden=false;else menu.querySelector('[data-act=leave]').hidden=false;
+    if(r==='view'){fb.hidden=false;banner('View only','You can look around, but changes aren’t saved. Make your own copy to change it.','Make my own copy')}
+    var who=$('whoN');if(who&&!who.value&&u.name)who.value=u.name.split(' ')[0]});
 })();
 </script>
 </body>
