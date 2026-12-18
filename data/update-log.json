@@ -9,7 +9,7 @@
   "BEA SARPP/SARPP_STATE_2008_2025.csv: 264 rows; descriptions: None; RPPs: All items; RPPs: Goods; RPPs: Services: Housing; RPPs: Services: Other; RPPs: Services: Utilities",
   "BEA MARPP/MAIRPD_MSA_2008_2025.csv: 393 rows; descriptions: Implicit regional price deflator; None",
   "BEA MARPP/MARPP_MSA_2008_2025.csv: 1949 rows; descriptions: None; RPPs: All items; RPPs: Goods; RPPs: Services: Housing; RPPs: Services: Other; RPPs: Services: Utilities",
-  "RPP: 51 states, 387 metro areas, year 2025"
+  "RPP: 51 states, 387 metro areas, year 2025, states range 86.075..111.341"
  ],
  "status": {
   "geo": "ok",
