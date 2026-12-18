@@ -1,0 +1,37 @@
+name: Update price data
+on:
+  schedule:
+    # 16th of each month, after the BLS producer price release
+    - cron: '23 15 16 * *'
+  workflow_dispatch:
+    inputs:
+      force_geo:
+        description: Rebuild the ZIP code lookup
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: update-prices
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install openpyxl==3.1.5
+      - name: Pull government data
+        env:
+          BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
+          FORCE_GEO: ${{ inputs.force_geo && '1' || '' }}
+        run: python tools/update_data.py
+      - name: Publish if anything changed
+        run: |
+          git config user.name "price-data-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Update price data $(date -u +%Y-%m-%d)"
+          git push
