@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-XKDPdm/FJSHUHGDmI1etWJ0h1BDn0NzxUw3qXSXtuo8=' 'sha256-lX498QNbst+KYxF3j+c7GdQ8rxchV5iFIAeImnt81Ts=' 'sha256-AXBSdCb9TjMhLpc/NzletwHXEWb0uh22aWhvIns8uHU=' 'sha256-fVJJifz2ImFeo7oHzxRVU/MQ4DOrnhIj/nXBu17BRiY=' https://www.gstatic.com https://apis.google.com https://cdnjs.cloudflare.com https://*.firebaseio.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com; frame-src https://thedreamhome.firebaseapp.com https://*.firebaseio.com https://apis.google.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-XKDPdm/FJSHUHGDmI1etWJ0h1BDn0NzxUw3qXSXtuo8=' 'sha256-lX498QNbst+KYxF3j+c7GdQ8rxchV5iFIAeImnt81Ts=' 'sha256-ygJqlOvPQ37qxPIdAGRyUJeV+7spa7/Nf9/gz7pje/A=' 'sha256-fVJJifz2ImFeo7oHzxRVU/MQ4DOrnhIj/nXBu17BRiY=' https://www.gstatic.com https://apis.google.com https://cdnjs.cloudflare.com https://*.firebaseio.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com; frame-src https://thedreamhome.firebaseapp.com https://*.firebaseio.com https://apis.google.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
+
 
 
 
@@ -585,12 +586,13 @@ function strip(o){const c={...o};delete c.id;return c}
 function write(id,obj){if(obj)items.set(id,obj);else items.delete(id);sched();if(!db)return;const ref=db.doc('items/'+id);(obj?ref.set(strip(obj)):ref.delete()).catch(e=>toast('Couldn’t save that change. You may only have view access.'))}
 function commit(ch){if(!ch.length)return;for(const [b,a] of ch)write((a||b).id,a);undo.push(ch);if(undo.length>100)undo.shift();redo=[];lawnSoon()}
 /* ---------- auto lawn: grass under and around the house on the main floor ---------- */
-let lawnReady={items:false,settings:false},lawnT=0;const LAWN_M=12;
+let lawnReady={items:false,settings:false,floors:false},lawnT=0;const LAWN_M=12;
 function lawnSoon(){clearTimeout(lawnT);lawnT=setTimeout(lawnSync,700)}
-function lawnBox(){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const it of items.values()){if((it.f||'main')!=='main'||it.lawn||it.t==='note'||it.t==='label')continue;for(const [x,y] of corners(it)){if(!isFinite(x)||!isFinite(y))continue;a=Math.min(a,x);b=Math.min(b,y);c=Math.max(c,x);d=Math.max(d,y)}}return a>c?null:[a-LAWN_M,b-LAWN_M,c+LAWN_M,d+LAWN_M]}
-function lawnSync(){if(!db||window.__dhExample||!lawnReady.items||!lawnReady.settings)return;const r=window.__dhRole?__dhRole():'owner';if(r==='view')return;if(op)return lawnSoon();
- const lawn=[...items.values()].find(i=>i.lawn&&(i.f||'main')==='main');const bx=lawnBox();const R=v=>Math.round(v*2)/2;
- if(!lawn){if(settings.lawnInit)return;const [x0,y0,x1,y1]=bx||[-4,-4,56,41];const it={id:uid(),t:'room',f:'main',name:'Lawn',x:R(x0),y:R(y0),w:R(x1-x0),h:R(y1-y0),r:0,mat:'grass',nw:true,bt:'lawn',lawn:true,z:-9999,at:Date.now()};write(it.id,it);saveSettings({lawnInit:true});return}
+function groundFloor(){const has=new Set([...items.values()].filter(i=>!i.lawn).map(i=>i.f||'main'));const fl=[...(has.has('main')||!floorDocs.length?[{id:'main',name:settings.mainName||'Main floor',o:+settings.mainO||0}]:[]),...floorDocs].sort((a,b)=>(a.o||0)-(b.o||0));const up=fl.filter(f=>!/basement|cellar|lower level/i.test(f.name||''));return ((up.find(f=>has.has(f.id))||up[0]||fl[0])||{id:'main'}).id}
+function lawnBox(gf){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const it of items.values()){if((it.f||'main')!==gf||it.lawn||it.t==='note'||it.t==='label')continue;for(const [x,y] of corners(it)){if(!isFinite(x)||!isFinite(y))continue;a=Math.min(a,x);b=Math.min(b,y);c=Math.max(c,x);d=Math.max(d,y)}}return a>c?null:[a-LAWN_M,b-LAWN_M,c+LAWN_M,d+LAWN_M]}
+function lawnSync(){if(!db||window.__dhExample||!lawnReady.items||!lawnReady.settings||!lawnReady.floors)return;const r=window.__dhRole?__dhRole():'owner';if(r==='view')return;if(op)return lawnSoon();
+ const gf=groundFloor();const lawn=[...items.values()].find(i=>i.lawn&&(i.f||'main')===gf);const bx=lawnBox(gf);const R=v=>Math.round(v*2)/2;
+ if(!lawn){if(settings.lawnInit||[...items.values()].some(i=>i.lawn))return;const [x0,y0,x1,y1]=bx||[-4,-4,56,41];const it={id:uid(),t:'room',f:gf,name:'Lawn',x:R(x0),y:R(y0),w:R(x1-x0),h:R(y1-y0),r:0,mat:'grass',nw:true,bt:'lawn',lawn:true,z:-9999,at:Date.now()};write(it.id,it);saveSettings({lawnInit:true});return}
  if(!bx||isPoly(lawn)||(lawn.r||0)%360)return;const x=Math.min(lawn.x,R(bx[0])),y=Math.min(lawn.y,R(bx[1])),x2=Math.max(lawn.x+lawn.w,R(bx[2])),y2=Math.max(lawn.y+lawn.h,R(bx[3]));
  if(x<lawn.x||y<lawn.y||x2>lawn.x+lawn.w||y2>lawn.y+lawn.h)write(lawn.id,{...lawn,x,y,w:x2-x,h:y2-y})}
 function doUndo(){const ch=undo.pop();if(!ch)return;for(const [b,a] of ch)write((a||b).id,b);redo.push(ch);sel=null;renderFloors();sched()}
@@ -1013,7 +1015,7 @@ const loadT=setTimeout(()=>{if(!db){$('#stat').textContent='Solo mode · not sav
  const d=await (window.claude?.use?.('db')??Promise.resolve(null)).catch(()=>null);
  if(d){db=d;let first=true;
   db.collection('items').onSnapshot(s=>{clearTimeout(loadT);const m=new Map();for(const x of s.docs)m.set(x.id,{...x.data(),id:x.id});if(pend&&items.has(pend.id))m.set(pend.id,items.get(pend.id));items=m;if(sel&&!items.has(sel))sel=null;if(first&&!s.metadata?.fromCache){first=false;setTimeout(fit,30)}renderPeople();sched();if(tab==='stats')renderPane();window.__dhBudget&&__dhBudget.itemsChanged();lawnReady.items=true;lawnSoon()},e=>{toast('Couldn’t load the shared plan.')});
-  db.collection('floors').onSnapshot(s=>{floorDocs=s.docs.map(x=>({...x.data(),id:x.id}));renderFloors();renderPeople();if(tab==='floors')renderPane()},()=>{});
+  db.collection('floors').onSnapshot(s=>{floorDocs=s.docs.map(x=>({...x.data(),id:x.id}));lawnReady.floors=true;lawnSoon();renderFloors();renderPeople();if(tab==='floors')renderPane()},()=>{});
   db.doc('settings/budget').onSnapshot(s=>{window.__dhBudget&&__dhBudget.onData(s.exists?s.data():{})},()=>{});
   db.doc('settings/main').onSnapshot(s=>{if(s.exists){const v=s.data();settings={...settings,...v}}lawnReady.settings=true;lawnSoon();renderFloors();if(tab==='stats'||tab==='floors')renderPane()},()=>{});
   db.collection('msgs').onSnapshot(s=>{msgs=s.docs.map(x=>({...x.data(),id:x.id})).sort((a,b)=>(a.at||0)-(b.at||0)).slice(-150);const last=msgs.length?msgs[msgs.length-1]:null;if(tab==='chat'){if(last){seenMsgs=last.at;ls.set('dh_seen',seenMsgs)}renderPane()}else{const n=msgs.filter(m=>(m.at||0)>seenMsgs&&m.by!==me?.name).length;$('#unread').hidden=!n;$('#unread').textContent=n}},()=>{});
