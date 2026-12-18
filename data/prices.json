@@ -1062,10 +1062,10 @@
   }
  },
  "status": {
-  "geo": "failed: File is not a zip file",
+  "geo": "ok",
   "ppi": "ok",
   "rpp": "ok",
-  "wages": "failed: OEWS area files look incomplete (54 states, 137 metro areas)"
+  "wages": "ok"
  },
  "updated": "2026-12-18",
  "wage": {
