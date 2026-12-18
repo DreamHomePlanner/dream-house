@@ -364,25 +364,27 @@ def rpp_table(rows):
 def update_rpp():
     st = rpp_table(bea_csv('SARPP'))
     ma = rpp_table(bea_csv('MARPP'))
-    n = 0
+    new_st = {}
     for g, v in st.items():
         ab = STATE_FIPS.get(g[:2])
         if ab and g.endswith('000'):
-            REGIONS['states'].setdefault(ab, {'n': STATE_NAMES[ab]})['rpp'] = v
-            n += 1
+            new_st[ab] = v
+    if len(new_st) < 45:
+        raise RuntimeError(f'RPP parsed only {len(new_st)} states')
+    vals = sorted(v.get('all', 0) for v in new_st.values())
+    if vals[0] < 70 or vals[-1] > 130:
+        raise RuntimeError(f'RPP values out of range ({vals[0]}..{vals[-1]}), not a price parity table')
+    for ab, v in new_st.items():
+        REGIONS['states'].setdefault(ab, {'n': STATE_NAMES[ab]})['rpp'] = v
     m = 0
     for code, a in REGIONS.get('areas', {}).items():
+        a.pop('rpp', None)
         cbsa = code[-5:]
-        if cbsa in ma:
+        if cbsa in ma and 70 < ma[cbsa].get('all', 0) < 160:
             a['rpp'] = ma[cbsa]
             m += 1
-    if n < 45:
-        raise RuntimeError(f'RPP parsed only {n} states')
-    vals = sorted(v['rpp'].get('all', 0) for v in REGIONS['states'].values() if v.get('rpp'))
-    if not vals or vals[0] < 70 or vals[-1] > 130:
-        raise RuntimeError(f'RPP values out of range ({vals[:1]}..{vals[-1:]}), not a price parity table')
-    REGIONS['rppYear'] = max(v.get('y', '') for v in st.values())
-    log(f'RPP: {n} states, {m} metro areas, year {REGIONS["rppYear"]}')
+    REGIONS['rppYear'] = max(v.get('y', '') for v in new_st.values())
+    log(f'RPP: {len(new_st)} states, {m} metro areas, year {REGIONS["rppYear"]}, states range {vals[0]}..{vals[-1]}')
 
 
 def main():
