@@ -324,17 +324,29 @@ def update_geo(year):
 def bea_csv(name):
     raw = fetch_zipfile(f'https://apps.bea.gov/regional/zip/{name}.zip')
     z = zipfile.ZipFile(io.BytesIO(raw))
-    fn = next(n for n in z.namelist() if n.lower().endswith('.csv') and 'definition' not in n.lower() and 'footnote' not in n.lower())
-    text = z.read(fn).decode('latin-1')
-    return list(csv.DictReader(io.StringIO(text)))
+    rows = []
+    for fn in z.namelist():
+        if not fn.lower().endswith('.csv') or 'definition' in fn.lower() or 'footnote' in fn.lower():
+            continue
+        text = z.read(fn).decode('latin-1')
+        part = list(csv.DictReader(io.StringIO(text)))
+        log(f'BEA {name}/{fn}: {len(part)} rows; descriptions: ' + '; '.join(sorted({str(r.get("Description", "")).strip() for r in part})[:8]))
+        rows += part
+    return rows
 
 
 def rpp_table(rows):
     years = [k for k in rows[0].keys() if k and k.strip().isdigit()]
     out = {}
     for r in rows:
-        code = str(r.get('LineCode', '')).strip()
-        if code not in ('1', '2'):
+        d = str(r.get('Description', '')).strip().lower()
+        if 'rpp' not in d and 'price parit' not in d:
+            continue
+        if 'all items' in d:
+            code = '1'
+        elif d.endswith('goods') or ': goods' in d:
+            code = '2'
+        else:
             continue
         g = str(r.get('GeoFIPS', '')).strip().strip('"').strip()
         val, yr = None, None
@@ -366,6 +378,9 @@ def update_rpp():
             m += 1
     if n < 45:
         raise RuntimeError(f'RPP parsed only {n} states')
+    vals = sorted(v['rpp'].get('all', 0) for v in REGIONS['states'].values() if v.get('rpp'))
+    if not vals or vals[0] < 70 or vals[-1] > 130:
+        raise RuntimeError(f'RPP values out of range ({vals[:1]}..{vals[-1:]}), not a price parity table')
     REGIONS['rppYear'] = max(v.get('y', '') for v in st.values())
     log(f'RPP: {n} states, {m} metro areas, year {REGIONS["rppYear"]}')
 
