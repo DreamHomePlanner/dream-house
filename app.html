@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-XKDPdm/FJSHUHGDmI1etWJ0h1BDn0NzxUw3qXSXtuo8=' 'sha256-kpWyfxNeBqx5b0lLBSYc13bqmQlqPdtj/mTgez7FHrE=' 'sha256-r4iG3o4yo27ZYxRdUVi7wggBcC+cxWh6ONll0CESClY=' 'sha256-7NggQEIo9PI3KbbTZGi3Y3/ZrPpWCkrQ3mpBrCwtuxc=' https://www.gstatic.com https://apis.google.com https://cdnjs.cloudflare.com https://*.firebaseio.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com; frame-src https://thedreamhome.firebaseapp.com https://*.firebaseio.com https://apis.google.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-XKDPdm/FJSHUHGDmI1etWJ0h1BDn0NzxUw3qXSXtuo8=' 'sha256-lX498QNbst+KYxF3j+c7GdQ8rxchV5iFIAeImnt81Ts=' 'sha256-r4iG3o4yo27ZYxRdUVi7wggBcC+cxWh6ONll0CESClY=' 'sha256-7NggQEIo9PI3KbbTZGi3Y3/ZrPpWCkrQ3mpBrCwtuxc=' https://www.gstatic.com https://apis.google.com https://cdnjs.cloudflare.com https://*.firebaseio.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com; frame-src https://thedreamhome.firebaseapp.com https://*.firebaseio.com https://apis.google.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
+
 
 
 
@@ -281,7 +282,7 @@ const sanV=(v,k,d)=>{if(d>6||v===null||v===undefined)return undefined;
   if(typeof v==='number')return isFinite(v)?v:undefined;
   if(typeof v==='string')return v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').slice(0,4000);
   if(Array.isArray(v))return v.slice(0,200).map(x=>sanV(x,'',d+1)).filter(x=>x!==undefined);
-  if(typeof v==='object'){const o={};for(const kk of Object.keys(v).slice(0,80)){if(!/^[A-Za-z0-9_$-]{1,64}$/.test(kk))continue;const r=sanV(v[kk],kk,d+1);if(r!==undefined)o[kk]=r}return o}
+  if(typeof v==='object'){const o={};for(const kk of Object.keys(v).slice(0,d<=1?5000:80)){if(!/^[A-Za-z0-9_$-]{1,64}$/.test(kk))continue;const r=sanV(v[kk],kk,d+1);if(r!==undefined)o[kk]=r}return o}
   return undefined};
 const sanDoc=v=>v&&typeof v==='object'&&!Array.isArray(v)?sanV(v,'',0):v;
 const okId=id=>/^[A-Za-z0-9_-]{1,64}$/.test(id);
