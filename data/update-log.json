@@ -1,0 +1,17 @@
+{
+ "date": "2026-12-18",
+ "log": [
+  "PPI: 26 series, latest month 2026-11",
+  "OEWS national 2025: 17 trades",
+  "OEWS national 2024: 17 trades",
+  "wages FAILED, keeping previous data: OEWS area files look incomplete (54 states, 137 metro areas)",
+  "RPP: 51 states, 0 metro areas, year 2025",
+  "geo FAILED, keeping previous data: File is not a zip file"
+ ],
+ "status": {
+  "geo": "failed: File is not a zip file",
+  "ppi": "ok",
+  "rpp": "ok",
+  "wages": "failed: OEWS area files look incomplete (54 states, 137 metro areas)"
+ }
+}
