@@ -153,11 +153,19 @@ def read_xlsx_rows(data):
         yield dict(zip(head, r))
 
 
+def fetch_zipfile(url):
+    raw = fetch(url)
+    if raw[:2] != b'PK':
+        raise RuntimeError(f'{url}: not a zip/xlsx file (got {raw[:40]!r})')
+    return raw
+
+
 def oews_zip(kind, year):
     yy = str(year)[-2:]
+    err = None
     for base in ('https://www.bls.gov/oes/special-requests/', 'https://www.bls.gov/oes/special.requests/'):
         try:
-            return fetch(f'{base}oesm{yy}{kind}.zip')
+            return fetch_zipfile(f'{base}oesm{yy}{kind}.zip')
         except Exception as e:
             err = e
     raise err
@@ -165,9 +173,9 @@ def oews_zip(kind, year):
 
 def parse_oews(raw, keep):
     z = zipfile.ZipFile(io.BytesIO(raw))
-    name = next(n for n in z.namelist() if n.lower().endswith('.xlsx') and 'field' not in n.lower())
+    names = [n for n in z.namelist() if n.lower().endswith('.xlsx') and 'field' not in n.lower() and 'desc' not in n.lower()]
     out = {}
-    for r in read_xlsx_rows(z.read(name)):
+    for r in (row for n in names for row in read_xlsx_rows(z.read(n))):
         occ = str(r.get('OCC_CODE') or '').strip()
         if occ not in keep:
             continue
@@ -253,9 +261,9 @@ def update_geo(year):
     # County -> OEWS area
     defs = None
     for y in (year, year - 1):
-        for base in ('https://www.bls.gov/oes/special-requests/', 'https://www.bls.gov/oes/'):
+        for base in ('https://www.bls.gov/oes/', 'https://www.bls.gov/oes/special-requests/'):
             try:
-                defs = fetch(f'{base}area_definitions_m{y}.xlsx')
+                defs = fetch_zipfile(f'{base}area_definitions_m{y}.xlsx')
                 break
             except Exception:
                 continue
@@ -314,7 +322,7 @@ def update_geo(year):
 
 # ---------------------------------------------------------------- BEA regional price parities
 def bea_csv(name):
-    raw = fetch(f'https://apps.bea.gov/regional/zip/{name}.zip')
+    raw = fetch_zipfile(f'https://apps.bea.gov/regional/zip/{name}.zip')
     z = zipfile.ZipFile(io.BytesIO(raw))
     fn = next(n for n in z.namelist() if n.lower().endswith('.csv') and 'definition' not in n.lower() and 'footnote' not in n.lower())
     text = z.read(fn).decode('latin-1')
