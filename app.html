@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-XKDPdm/FJSHUHGDmI1etWJ0h1BDn0NzxUw3qXSXtuo8=' 'sha256-3nmKS75Xl0oorclOasR3makX8eg5/2OytmfVYcs7iOg=' 'sha256-r4iG3o4yo27ZYxRdUVi7wggBcC+cxWh6ONll0CESClY=' 'sha256-7NggQEIo9PI3KbbTZGi3Y3/ZrPpWCkrQ3mpBrCwtuxc=' https://www.gstatic.com https://apis.google.com https://cdnjs.cloudflare.com https://*.firebaseio.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com; frame-src https://thedreamhome.firebaseapp.com https://*.firebaseio.com https://apis.google.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-XKDPdm/FJSHUHGDmI1etWJ0h1BDn0NzxUw3qXSXtuo8=' 'sha256-kpWyfxNeBqx5b0lLBSYc13bqmQlqPdtj/mTgez7FHrE=' 'sha256-r4iG3o4yo27ZYxRdUVi7wggBcC+cxWh6ONll0CESClY=' 'sha256-7NggQEIo9PI3KbbTZGi3Y3/ZrPpWCkrQ3mpBrCwtuxc=' https://www.gstatic.com https://apis.google.com https://cdnjs.cloudflare.com https://*.firebaseio.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com; frame-src https://thedreamhome.firebaseapp.com https://*.firebaseio.com https://apis.google.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
+
 
 
 
@@ -313,7 +314,7 @@ const P=id=>fbdb.ref('plans/'+id);
 function liveDb(){const R=P(plan);
   const snapDocs=s=>{const v=s.val()||{};return{docs:Object.keys(v).map(id=>({id,data:()=>v[id]})),metadata:{fromCache:false}}};
   exportData=()=>Promise.all(DATA.map(k=>R.child(k).once('value').then(s=>[k,s.val()]))).then(a=>{const o={};for(const[k,v]of a)if(v)o[k]=v;return o});
-  importData=d=>{const up={};for(const k of DATA)up[k]=d&&d[k]?clean(d[k]):null;return R.update(up)};
+  importData=d=>{const up={};for(const k of DATA){if(k==='msgs'){const m=d&&d.msgs;if(m&&typeof m==='object')for(const id of Object.keys(m))if(/^[A-Za-z0-9_-]{1,64}$/.test(id))up['msgs/'+id]=clean(m[id]);continue}up[k]=d&&d[k]?clean(d[k]):null}return R.update(up)};
   return{collection(n){return{onSnapshot(cb,err){const r=R.child(n),f=s=>cb(snapDocs(s));r.on('value',f,e=>err&&err(e));return()=>r.off('value',f)}}},
     doc(path){const r=R.child(path);return{set:v=>r.set(clean(v)),delete:()=>r.remove(),
       onSnapshot(cb,err){const f=s=>cb({exists:s.exists(),id:s.key,data:()=>s.val(),metadata:{}});r.on('value',f,e=>err&&err(e));return()=>r.off('value',f)}}}}}
