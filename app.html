@@ -2,8 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-XKDPdm/FJSHUHGDmI1etWJ0h1BDn0NzxUw3qXSXtuo8=' 'sha256-lX498QNbst+KYxF3j+c7GdQ8rxchV5iFIAeImnt81Ts=' 'sha256-r4iG3o4yo27ZYxRdUVi7wggBcC+cxWh6ONll0CESClY=' 'sha256-7NggQEIo9PI3KbbTZGi3Y3/ZrPpWCkrQ3mpBrCwtuxc=' https://www.gstatic.com https://apis.google.com https://cdnjs.cloudflare.com https://*.firebaseio.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com; frame-src https://thedreamhome.firebaseapp.com https://*.firebaseio.com https://apis.google.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-XKDPdm/FJSHUHGDmI1etWJ0h1BDn0NzxUw3qXSXtuo8=' 'sha256-lX498QNbst+KYxF3j+c7GdQ8rxchV5iFIAeImnt81Ts=' 'sha256-r4iG3o4yo27ZYxRdUVi7wggBcC+cxWh6ONll0CESClY=' 'sha256-gmGZ6UboklURSgMJoXWx2lhrNc8jUkhNI5QuDEGoncg=' https://www.gstatic.com https://apis.google.com https://cdnjs.cloudflare.com https://*.firebaseio.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com; frame-src https://thedreamhome.firebaseapp.com https://*.firebaseio.com https://apis.google.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
+
+
+
+
 
 
 
@@ -1078,6 +1082,13 @@ const loadT=setTimeout(()=>{if(!db){$('#stat').textContent='Solo mode · not sav
   <p class="mute">Only people you invite can open it. Each link works for anyone who has it, until you turn it off.</p>
   <div class="row"><button type="button" class="pri" data-inv="edit">Create edit link</button><button type="button" data-inv="view">Create view-only link</button></div>
   <div id="dhNewLink" hidden><input id="dhLinkBox" readonly aria-label="Invite link"><button type="button" id="dhCopy">Copy</button></div>
+  <h3>Invite by email</h3>
+  <p class="mute" style="margin-top:-4px">Writes a ready-to-send invitation in your own email, so it comes from you. Each email gets its own link that you can turn off later.</p>
+  <div class="dhEm"><label>Their name<input id="dhEmName" maxlength="60" autocomplete="off" placeholder="Optional"></label><label>Their email<input id="dhEmTo" type="email" maxlength="120" autocomplete="off" placeholder="name@example.com"></label>
+  <label>They can<select id="dhEmRole"><option value="edit">Edit the plan</option><option value="view">View only</option></select></label>
+  <label class="wide">Personal note<textarea id="dhEmNote" rows="2" maxlength="500" placeholder="Optional, e.g. Can't wait to plan the kitchen with you!"></textarea></label></div>
+  <div class="row"><button type="button" class="pri" data-em="gmail">Write it in Gmail</button><button type="button" data-em="mail">Use my email app</button><button type="button" data-em="copy">Copy invitation</button></div>
+  <p class="mute" id="dhEmMsg" role="status"></p>
   <h3>People with access</h3><ul id="dhMembers" class="list"></ul>
   <h3>Active invite links</h3><ul id="dhInvites" class="list"></ul>
 </div></div>
@@ -1106,6 +1117,19 @@ const loadT=setTimeout(()=>{if(!db){$('#stat').textContent='Solo mode · not sav
       ks.forEach(function(t){var v=a.invites[t]||{};iv.appendChild(li((v.role==='view'?'View-only':'Edit')+' link ending …'+t.slice(-4),'Turn off',function(){__dhRevokeInvite(t).then(refresh)}))})}).catch(function(){})}
   $('dhShareBtn').addEventListener('click',function(){$('dhShare').hidden=false;$('dhNewLink').hidden=true;refresh();$('dhShareX').focus()});
   document.querySelectorAll('[data-inv]').forEach(function(b){b.addEventListener('click',function(){__dhInvite(b.dataset.inv).then(function(link){$('dhLinkBox').value=link;$('dhNewLink').hidden=false;$('dhLinkBox').select();refresh()},function(){alert('Couldn’t create a link. Check your connection.')})})});
+  function emCompose(kind,btn){var to=$('dhEmTo').value.trim(),nm=$('dhEmName').value.trim(),role=$('dhEmRole').value,note=$('dhEmNote').value.trim(),msg=$('dhEmMsg');
+    if(kind!=='copy'&&!/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/.test(to)){msg.textContent='Type a valid email address first.';$('dhEmTo').focus();return}
+    var u=window.__dhUser||{},pn='';try{pn=(JSON.parse(localStorage.getItem('dh_me')||'null')||{}).name||''}catch(e){}var me=String(u.name||pn||'').trim().slice(0,60),first=me.split(' ')[0];if(!me)me='Someone';var house=((window.__dhAPI&&__dhAPI.settings().name)||'our dream house').slice(0,80);
+    var w=kind==='mail'?window:(kind==='gmail'?window.open('about:blank','_blank'):null);
+    btn.disabled=true;msg.textContent='Creating a private link…';
+    __dhInvite(role).then(function(link){
+      var subj=me+' invited you to design “'+house+'” together';
+      var body=(nm?'Hi '+nm+',':'Hi,')+'\n\n'+'I’m planning our future home on Dream House Planner and I’d love your help. I’ve invited you to '+(role==='edit'?'design':'view')+' “'+house+'” with me.\n\n'+(note?note+'\n\n':'')+'Open the plan here:\n'+link+'\n\nHow to join:\n1. Open the link above.\n2. Sign in with your Google account. This keeps the plan private to the people I invite.\n3. '+(role==='edit'?'Draw, furnish and comment right alongside me. When we’re both in, we see each other’s changes live.':'Look around the floor plan and the 3D view. You won’t be able to change anything.')+'\n\nThis link is just for you, so please don’t forward it. If you weren’t expecting this email, you can ignore it.\n\nBest,\n'+(first||'')+'\n';
+      if(kind==='copy'){var t='Subject: '+subj+'\n\n'+body;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){msg.textContent='Invitation copied. Paste it into any email or message.'},function(){msg.textContent='Couldn’t copy. Your link: '+link})}
+      else if(kind==='gmail'){var g='https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(to)+'&su='+encodeURIComponent(subj)+'&body='+encodeURIComponent(body);if(w&&!w.closed){w.opener=null;w.location.href=g}else location.href=g;msg.textContent='Your invitation is open in Gmail. Check it and press Send.'}
+      else{location.href='mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent(subj)+'&body='+encodeURIComponent(body);msg.textContent='Your invitation is open in your email app. Check it and press Send.'}
+      btn.disabled=false;refresh()},function(){if(w&&w!==window&&!w.closed)w.close();btn.disabled=false;msg.textContent='Couldn’t create a link. Check your connection.'})}
+  document.querySelectorAll('[data-em]').forEach(function(bt){bt.addEventListener('click',function(){emCompose(bt.dataset.em,bt)})});
   $('dhCopy').addEventListener('click',function(){var t=$('dhLinkBox').value,b=this;function ok(){b.textContent='Copied!';setTimeout(function(){b.textContent='Copy'},1600)}if(navigator.clipboard)navigator.clipboard.writeText(t).then(ok,function(){$('dhLinkBox').select()});else $('dhLinkBox').select()});
   function banner(title,text,btn){var ban=document.createElement('div');ban.id='dhBanner';ban.setAttribute('role','status');var b=document.createElement('b');b.textContent=title;var sp=document.createElement('span');sp.textContent=text;ban.appendChild(b);ban.appendChild(sp);if(btn){var x=document.createElement('button');x.type='button';x.textContent=btn;x.addEventListener('click',function(){__dhFork()});ban.appendChild(x)}document.body.appendChild(ban);var h=$('hint');if(h)h.style.display='none'}
   var fb=$('dhForkBtn');
@@ -1119,6 +1143,7 @@ const loadT=setTimeout(()=>{if(!db){$('#stat').textContent='Solo mode · not sav
 })();
 </script>
 <style>
+#dhNewLink[hidden]{display:none!important}#dhShare .dhEm{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}#dhShare .dhEm label{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--mute)}#dhShare .dhEm .wide{grid-column:1/-1}#dhShare .dhEm input,#dhShare .dhEm select,#dhShare .dhEm textarea{font:inherit;font-size:14px;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}@media(max-width:520px){#dhShare .dhEm{grid-template-columns:1fr}}
 #bud{position:fixed;inset:0;z-index:60;background:rgba(8,14,28,.55);display:grid;place-items:center;padding:16px}
 #bud[hidden]{display:none}
 #bud .bwrap{background:var(--bg);color:var(--ink);border:1px solid var(--bd);border-radius:16px;width:min(1180px,100%);height:min(860px,100%);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)}
