@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-XKDPdm/FJSHUHGDmI1etWJ0h1BDn0NzxUw3qXSXtuo8=' 'sha256-lX498QNbst+KYxF3j+c7GdQ8rxchV5iFIAeImnt81Ts=' 'sha256-r4iG3o4yo27ZYxRdUVi7wggBcC+cxWh6ONll0CESClY=' 'sha256-fVJJifz2ImFeo7oHzxRVU/MQ4DOrnhIj/nXBu17BRiY=' https://www.gstatic.com https://apis.google.com https://cdnjs.cloudflare.com https://*.firebaseio.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com; frame-src https://thedreamhome.firebaseapp.com https://*.firebaseio.com https://apis.google.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-XKDPdm/FJSHUHGDmI1etWJ0h1BDn0NzxUw3qXSXtuo8=' 'sha256-lX498QNbst+KYxF3j+c7GdQ8rxchV5iFIAeImnt81Ts=' 'sha256-AXBSdCb9TjMhLpc/NzletwHXEWb0uh22aWhvIns8uHU=' 'sha256-fVJJifz2ImFeo7oHzxRVU/MQ4DOrnhIj/nXBu17BRiY=' https://www.gstatic.com https://apis.google.com https://cdnjs.cloudflare.com https://*.firebaseio.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.googleapis.com; frame-src https://thedreamhome.firebaseapp.com https://*.firebaseio.com https://apis.google.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
+
+
 
 
 
@@ -563,7 +565,7 @@ function render(){rq=0;setVB();const list=floorItems();
  if(poly){const all=[...poly.pts,poly.hov];s+=`<polyline points="${all.map(q=>q.join(' ')).join(' ')}" fill="var(--acc)" fill-opacity=".12" class="ms"/>`+poly.pts.map((q,i)=>`<circle cx="${q[0]}" cy="${q[1]}" r="${fs*(i?.3:.55)}" fill="${i?'var(--acc)':'#fff'}" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join('');const l=poly.pts[poly.pts.length-1];s+=`<text class="dim halo" stroke-width="${fs*.25}" font-size="${fs*1.2}" x="${(l[0]+poly.hov[0])/2}" y="${(l[1]+poly.hov[1])/2-fs}">${esc(fmt(Math.hypot(poly.hov[0]-l[0],poly.hov[1]-l[1])))}</text>`}
  $('#Lsel').innerHTML=s;
  renderCursors();
- const showE=!list.length&&!is3d&&tool==='select';$('#empty').classList.toggle('on',showE);if(showE){const fn=allFloors().find(x=>x.id===floor)?.name||'this floor',rk=tplFor(fn),key=fn+'|'+rk;if($('#emptyIn').dataset.k!==key){$('#emptyIn').dataset.k=key;$('#emptyIn').innerHTML=`<h2>Nothing on ${esc(fn)} yet</h2><p>Draw your own with the Room or Shape tool, or start from a sample and change it together.</p><button class="pri" data-tpl="${rk}">Use the sample ${esc(TPL[rk].n.toLowerCase())}</button><div class="tplrow">${Object.entries(TPL).filter(([k])=>k!==rk).map(([k,T])=>`<button data-tpl="${k}">${esc(T.n)}</button>`).join('')}</div>`}}
+ const showE=!list.some(i=>!i.lawn)&&!is3d&&tool==='select';$('#empty').classList.toggle('on',showE);if(showE){const fn=allFloors().find(x=>x.id===floor)?.name||'this floor',rk=tplFor(fn),key=fn+'|'+rk;if($('#emptyIn').dataset.k!==key){$('#emptyIn').dataset.k=key;$('#emptyIn').innerHTML=`<h2>Nothing on ${esc(fn)} yet</h2><p>Draw your own with the Room or Shape tool, or start from a sample and change it together.</p><button class="pri" data-tpl="${rk}">Use the sample ${esc(TPL[rk].n.toLowerCase())}</button><div class="tplrow">${Object.entries(TPL).filter(([k])=>k!==rk).map(([k,T])=>`<button data-tpl="${k}">${esc(T.n)}</button>`).join('')}</div>`}}
  if(is3d)build3d();
  if(tab==='item')renderPane();
 }
@@ -581,7 +583,16 @@ function showPing(x,y,c){const fs=view.w/40;const g=document.createElementNS('ht
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',3200)}
 function strip(o){const c={...o};delete c.id;return c}
 function write(id,obj){if(obj)items.set(id,obj);else items.delete(id);sched();if(!db)return;const ref=db.doc('items/'+id);(obj?ref.set(strip(obj)):ref.delete()).catch(e=>toast('Couldn’t save that change. You may only have view access.'))}
-function commit(ch){if(!ch.length)return;for(const [b,a] of ch)write((a||b).id,a);undo.push(ch);if(undo.length>100)undo.shift();redo=[]}
+function commit(ch){if(!ch.length)return;for(const [b,a] of ch)write((a||b).id,a);undo.push(ch);if(undo.length>100)undo.shift();redo=[];lawnSoon()}
+/* ---------- auto lawn: grass under and around the house on the main floor ---------- */
+let lawnReady={items:false,settings:false},lawnT=0;const LAWN_M=12;
+function lawnSoon(){clearTimeout(lawnT);lawnT=setTimeout(lawnSync,700)}
+function lawnBox(){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const it of items.values()){if((it.f||'main')!=='main'||it.lawn||it.t==='note'||it.t==='label')continue;for(const [x,y] of corners(it)){if(!isFinite(x)||!isFinite(y))continue;a=Math.min(a,x);b=Math.min(b,y);c=Math.max(c,x);d=Math.max(d,y)}}return a>c?null:[a-LAWN_M,b-LAWN_M,c+LAWN_M,d+LAWN_M]}
+function lawnSync(){if(!db||window.__dhExample||!lawnReady.items||!lawnReady.settings)return;const r=window.__dhRole?__dhRole():'owner';if(r==='view')return;if(op)return lawnSoon();
+ const lawn=[...items.values()].find(i=>i.lawn&&(i.f||'main')==='main');const bx=lawnBox();const R=v=>Math.round(v*2)/2;
+ if(!lawn){if(settings.lawnInit)return;const [x0,y0,x1,y1]=bx||[-4,-4,56,41];const it={id:uid(),t:'room',f:'main',name:'Lawn',x:R(x0),y:R(y0),w:R(x1-x0),h:R(y1-y0),r:0,mat:'grass',nw:true,bt:'lawn',lawn:true,z:-9999,at:Date.now()};write(it.id,it);saveSettings({lawnInit:true});return}
+ if(!bx||isPoly(lawn)||(lawn.r||0)%360)return;const x=Math.min(lawn.x,R(bx[0])),y=Math.min(lawn.y,R(bx[1])),x2=Math.max(lawn.x+lawn.w,R(bx[2])),y2=Math.max(lawn.y+lawn.h,R(bx[3]));
+ if(x<lawn.x||y<lawn.y||x2>lawn.x+lawn.w||y2>lawn.y+lawn.h)write(lawn.id,{...lawn,x,y,w:x2-x,h:y2-y})}
 function doUndo(){const ch=undo.pop();if(!ch)return;for(const [b,a] of ch)write((a||b).id,b);redo.push(ch);sel=null;renderFloors();sched()}
 function doRedo(){const ch=redo.pop();if(!ch)return;for(const [b,a] of ch)write((a||b).id,a);undo.push(ch);sched()}
 const cp=o=>o?JSON.parse(JSON.stringify(o)):null;
@@ -630,6 +641,7 @@ svg.addEventListener('pointerdown',e=>{
  if(h&&sel){const it=eff(sel);let k=h,c=cp(it);if(/^m\d+$/.test(h)){const i=+h.slice(1),q=PP(c),a=q[i],n=q[(i+1)%q.length];q.splice(i+1,0,[snapV((a[0]+n[0])/2),snapV((a[1]+n[1])/2)]);c.pts=q;k='v'+(i+1)}
   else if(/^v\d+$/.test(h)&&lastV.k===h&&lastV.id===sel&&Date.now()-lastV.t<450){lastV={};const q=PP(c);if(q.length>3){q.splice(+h.slice(1),1);commit([[cp(it),{...c,pts:q,by:me?.name||''}]]);sched()}else toast('A shape needs at least 3 corners.');return}
   lastV={k:h,id:sel,t:Date.now()};op={kind:k,id:sel,p0:p,orig:cp(it),base:c,cur:c};sched();return}
+ if(g&&items.get(g.dataset.id)?.lawn&&sel!==g.dataset.id){if(sel){flushPend();sel=null;pres({sel:null})}op={kind:'pan',sx:e.clientX,sy:e.clientY,v:{...view},lawn:g.dataset.id};sched();return}
  if(g){const id=g.dataset.id;if(sel!==id){flushPend();sel=id;pres({sel:id});if(tab!=='item')setTab('item')}const it=eff(id);op={kind:'move',id,p0:p,orig:cp(it),cur:cp(it)};sched();return}
  if(sel){flushPend();sel=null;pres({sel:null})}
  op={kind:'pan',sx:e.clientX,sy:e.clientY,v:{...view}};sched()});
@@ -655,7 +667,7 @@ svg.addEventListener('pointermove',e=>{
  else if(op.kind==='rs'){const r=o.r||0,[lx,ly]=rot(dx,dy,-r);let w=Math.max(.5,snapV(o.w+lx)),h=o.t==='open'?o.h:Math.max(.5,snapV(o.h+ly));if(o.t==='label'){h=Math.max(.5,snapV(o.h*(w/o.w)))}const [tlx,tly]=rot(-o.w/2,-o.h/2,r),P=[o.x+o.w/2+tlx,o.y+o.h/2+tly],[ox,oy]=rot(w/2,h/2,r);c.w=w;c.h=h;c.x=P[0]+ox-w/2;c.y=P[1]+oy-h/2}
  else if(op.kind==='rot'){const [cx,cy]=center(o);let a=Math.atan2(p[1]-cy,p[0]-cx)*180/Math.PI+90;a=e.shiftKey?Math.round(a):Math.round(a/15)*15;c.r=(a+360)%360}
  op.cur=c;pres({drag:{id:o.id,it:c}});sched()});
-function endPtr(e){pts.delete(e.pointerId);if(pts.size<2)pinch=null;if(!op)return;const o=op;op=null;
+function endPtr(e){pts.delete(e.pointerId);if(pts.size<2)pinch=null;if(!op)return;const o=op;op=null;if(o.kind==='pan'&&o.lawn&&Math.hypot(e.clientX-o.sx,e.clientY-o.sy)<5&&items.has(o.lawn)){sel=o.lawn;pres({sel:o.lawn});if(tab!=='item')setTab('item');sched();return}
  if(o.kind==='box'){const x0=Math.min(o.a[0],o.b[0]),x1=Math.max(o.a[0],o.b[0]),y0=Math.min(o.a[1],o.b[1]),y1=Math.max(o.a[1],o.b[1]);if(x1-x0<view.w/200&&y1-y0<view.w/200){sched();return}
   const ids=floorItems().filter(it=>{const b=ibox(it);const touch=b[0]<=x1&&b[2]>=x0&&b[1]<=y1&&b[3]>=y0;const around=b[0]<=x0&&b[2]>=x1&&b[1]<=y0&&b[3]>=y1;return touch&&!(around&&it.t==='room')}).map(it=>it.id);setBox(false);
   if(!ids.length){toast('That box didn’t touch anything.');sched();return}
@@ -744,7 +756,7 @@ function paneItem(){const it=sel&&eff(sel);
  const by=it.by?`<p class="muted">Last changed by ${esc(it.by)}</p>`:'';let s='';
  if(it.t==='room'){const pol=isPoly(it);s=`<h3>${pol?'Custom-shape room':'Room'}</h3><div class="fl"><label>Name</label><input data-k="name" maxlength="40" value="${esc(it.name||'')}"></div>${pol?(()=>{const bb=bbox(it);return `<div class="row">${num('pw','Width',bb[2]-bb[0])}${num('ph','Depth',bb[3]-bb[1])}</div>`})():`<div class="row">${num('w','Width',it.w)}${num('h','Depth',it.h)}</div>`}<p class="big">${esc(fmtA(area(it)))}</p>${pol?(editShape===it.id?`<button data-a="edit" class="pri" style="width:100%">Done editing corners</button><p class="muted">Drag a white corner to reshape. Drag an orange dot to add a corner. Double-click a corner to remove it.</p>`:`<button data-a="edit" style="width:100%">Edit corners</button><p class="muted">Drag the round arrow button to move it. Drag the square handle to resize it.</p>`):`<button data-a="poly" style="width:100%">Make custom shape (move and add corners)</button>`}
  <h3>Flooring</h3><div class="mats">${MATS.map(([k,n])=>`<button data-mat="${k}" class="${(it.mat||'')===k?'on':''}"><svg viewBox="0 0 4 2.4" aria-hidden="true"><rect width="4" height="2.4" fill="${k?`url(#m-${k})`:'var(--panel)'}"/></svg>${n}</button>`).join('')}</div>
- <h3>Colour</h3><p class="muted" style="margin-top:-4px">Shows when no flooring is picked.</p>${sw(ROOMC,it.c,'c')}<label class="ck"><input type="checkbox" data-k="nw" ${it.nw?'checked':''}> No walls (patio, deck, yard or open area)</label>
+ <h3>Colour</h3><p class="muted" style="margin-top:-4px">Shows when no flooring is picked.</p>${sw(ROOMC,it.c,'c')}${it.lawn?'<p class="muted">This lawn grows on its own so there’s always grass around the house. Delete it and it won’t come back.</p>':''}<label class="ck"><input type="checkbox" data-k="nw" ${it.nw?'checked':''}> No walls (patio, deck, yard or open area)</label>
  <h3>Budget</h3><div class="fl"><label>Count this space as</label><select data-k="bt">${[['auto','Automatic (from the name)'],['living','Living space'],['garage','Garage'],['porch','Covered porch'],['deck','Deck'],['patio','Patio or court'],['lawn','Lawn'],['garden','Garden'],['drive','Driveway'],['none','Leave out of budget']].map(([v,n])=>`<option value="${v}"${(it.bt||'auto')===v?' selected':''}>${n}</option>`).join('')}</select></div><label class="ck"><input type="checkbox" data-k="snd" ${it.snd?'checked':''}> Soundproof walls around this room</label>`}
  else if(it.t==='wall'){const L=Math.hypot(it.x2-it.x1,it.y2-it.y1);s=`<h3>${it.half?'Half wall':'Wall'}</h3><div class="row">${num('len','Length',L)}${num('th','Thickness',it.th||.5,.25)}</div><label class="ck"><input type="checkbox" data-k="half" ${it.half?'checked':''}> Half wall (counter height, about 3½′)</label><label class="ck"><input type="checkbox" data-k="snd" ${it.snd?'checked':''}> Soundproof wall</label>`}
  else if(it.t==='furn'){const K=KIND[it.k]||{n:'Item'};s=`<h3>${esc(K.n)}</h3><div class="fl"><label>Name</label><input data-k="name" maxlength="40" value="${esc(it.name||K.n)}"></div><div class="row">${num('w','Width',it.w)}${num('h','Depth',it.h)}</div><h3>Colour</h3>${sw(FURNC,it.c,'c')}`}
@@ -1000,10 +1012,10 @@ const loadT=setTimeout(()=>{if(!db){$('#stat').textContent='Solo mode · not sav
 (async()=>{
  const d=await (window.claude?.use?.('db')??Promise.resolve(null)).catch(()=>null);
  if(d){db=d;let first=true;
-  db.collection('items').onSnapshot(s=>{clearTimeout(loadT);const m=new Map();for(const x of s.docs)m.set(x.id,{...x.data(),id:x.id});if(pend&&items.has(pend.id))m.set(pend.id,items.get(pend.id));items=m;if(sel&&!items.has(sel))sel=null;if(first&&!s.metadata?.fromCache){first=false;setTimeout(fit,30)}renderPeople();sched();if(tab==='stats')renderPane();window.__dhBudget&&__dhBudget.itemsChanged()},e=>{toast('Couldn’t load the shared plan.')});
+  db.collection('items').onSnapshot(s=>{clearTimeout(loadT);const m=new Map();for(const x of s.docs)m.set(x.id,{...x.data(),id:x.id});if(pend&&items.has(pend.id))m.set(pend.id,items.get(pend.id));items=m;if(sel&&!items.has(sel))sel=null;if(first&&!s.metadata?.fromCache){first=false;setTimeout(fit,30)}renderPeople();sched();if(tab==='stats')renderPane();window.__dhBudget&&__dhBudget.itemsChanged();lawnReady.items=true;lawnSoon()},e=>{toast('Couldn’t load the shared plan.')});
   db.collection('floors').onSnapshot(s=>{floorDocs=s.docs.map(x=>({...x.data(),id:x.id}));renderFloors();renderPeople();if(tab==='floors')renderPane()},()=>{});
   db.doc('settings/budget').onSnapshot(s=>{window.__dhBudget&&__dhBudget.onData(s.exists?s.data():{})},()=>{});
-  db.doc('settings/main').onSnapshot(s=>{if(s.exists){const v=s.data();settings={...settings,...v}}renderFloors();if(tab==='stats'||tab==='floors')renderPane()},()=>{});
+  db.doc('settings/main').onSnapshot(s=>{if(s.exists){const v=s.data();settings={...settings,...v}}lawnReady.settings=true;lawnSoon();renderFloors();if(tab==='stats'||tab==='floors')renderPane()},()=>{});
   db.collection('msgs').onSnapshot(s=>{msgs=s.docs.map(x=>({...x.data(),id:x.id})).sort((a,b)=>(a.at||0)-(b.at||0)).slice(-150);const last=msgs.length?msgs[msgs.length-1]:null;if(tab==='chat'){if(last){seenMsgs=last.at;ls.set('dh_seen',seenMsgs)}renderPane()}else{const n=msgs.filter(m=>(m.at||0)>seenMsgs&&m.by!==me?.name).length;$('#unread').hidden=!n;$('#unread').textContent=n}},()=>{});
   db.collection('wish').onSnapshot(s=>{wish=s.docs.map(x=>({...x.data(),id:x.id})).sort((a,b)=>(a.at||0)-(b.at||0));if(tab==='list')renderPane()},()=>{});
  }
